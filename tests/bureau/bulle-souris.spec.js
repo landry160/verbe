@@ -91,6 +91,13 @@ test('une bulle plantée pendant l’écoute est refaite : Échap rendu, menu re
   expect(await echapPris(), 'Échap rendu à Windows').toBe(false);
   expect(await menu()).toContain('Dicter    Ctrl + Maj + L');
   await expect.poll(() => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.webContents.getURL().includes('bulle=1')).length)).toBe(1);
-  await pret(bulle());
+  // Electron 45 ouvre la nouvelle bulle plus vite que Playwright n'enregistre sa page : on attend la page elle-même.
+  // (L'ancienne page, plantée, peut encore figurer un instant : on attend une bulle qui RÉPOND.)
+  await expect.poll(async () => {
+    for (const w of app.windows().filter(x => x.url().includes('bulle=1') && !x.isClosed())) {
+      if (await w.evaluate(() => Boolean(window.Verbe && window.Verbe.Settings)).catch(() => false)) return true;
+    }
+    return false;
+  }, { timeout: 10_000 }).toBe(true);
   expect(await principale.evaluate(() => window.Verbe.App.state)).toBe('idle');
 });
