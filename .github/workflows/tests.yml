@@ -64,7 +64,8 @@ jobs:
       - name: Construire la page
         run: npx vite build
       - name: Tests de la version bureau
-        run: npx playwright test --project=bureau
+        # Une app Electron à la fois : sur une machine neuve, deux Electron 45 lancés ensemble se disputent un fichier.
+        run: npx playwright test --project=bureau --workers=1
       - name: Garder les traces en cas d'échec
         if: failure()
         uses: actions/upload-artifact@v7
