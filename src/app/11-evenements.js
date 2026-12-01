@@ -363,10 +363,11 @@ function wireUpdates() {
    Réglages › Général › « Nouveautés » la rouvre. À chaque version :
    monter VERSION (comme package.json) et ajouter ses nouveautés en tête.
    ------------------------------------------------------------ */
-const VERSION = '0.6.5';
+const VERSION = '0.6.6';
 /* desk : seulement l'app Windows ; web : seulement la version web (téléphone, navigateur) */
 const pourIci = n => (Desktop ? !n.web : !n.desk);
 const NOUVEAUTES = [
+  { v: '0.6.6', icon: 'circleCheck', desk: true, title: 'Le collage, sûr et fiable', text: 'Verbe passe à un moteur Electron à jour de ses correctifs de sécurité, qui garde le collage automatique et remet ton presse-papiers comme avant.' },
   { v: '0.6.5', icon: 'shield', title: 'Plus sûr, partout', text: 'Seuls les scripts de Verbe peuvent s’exécuter dans la page, et elle ne parle qu’au service de transcription que tu as choisi. L’app Windows passe à un moteur Electron récent, avec ses correctifs de sécurité.' },
   { v: '0.6.4', icon: 'circleCheck', desk: true, title: 'La bulle ne bloque plus', text: 'Le bouton Terminer de la bulle répond toujours, même après un gel de l’ordi. Pendant l’écoute, l’icône près de l’horloge propose aussi Terminer et Annuler.' },
   { v: '0.6.3', icon: 'clock', title: 'Ce qu’il te reste, plus clair', text: 'Le temps de Groq ne revient pas d’un coup à minuit : chaque dictée te revient 24 h plus tard. Réglages › Transcription montre ce que tu as utilisé et quand ton temps revient.' },

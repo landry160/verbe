@@ -131,6 +131,18 @@ test('le collage passe par SendInput (user32), sans lancer PowerShell ni aucun p
   expect(fs.readFileSync(path.join(RACINE, 'bureau/main.js'), 'utf8')).not.toMatch(/child_process/);
 });
 
+// Garde-fou (0.6.5) : en mode test, Verbe utilise un FAUX presse-papiers ; si Electron retire une fonction du vrai
+// (Electron 44 et 45 l'ont rendu asynchrone, sans readHTML / readRTF / readImage / availableFormats), le collage
+// casse chez la personne sans qu'aucun autre test ne le voie. Ce test regarde le VRAI presse-papiers d'Electron.
+test('le vrai presse-papiers d’Electron offre tout ce que Verbe utilise, de façon immédiate', async () => {
+  const api = await app.evaluate(({ clipboard }) => {
+    const fonctions = ['readText', 'readHTML', 'readRTF', 'readImage', 'availableFormats', 'write', 'writeText', 'clear'];
+    return { manquantes: fonctions.filter(f => typeof clipboard[f] !== 'function'), texte: typeof clipboard.readText() };
+  });
+  expect(api.manquantes, 'fonctions absentes du presse-papiers d’Electron').toEqual([]);
+  expect(api.texte, 'readText doit rendre du texte tout de suite (pas une promesse)').toBe('string');
+});
+
 test('après un collage, le presse-papiers d’avant revient, sauf si on a recopié entre-temps', async () => {
   // le presse-papiers de la personne qui lance les tests, remis tel quel à la fin
   const avant = await app.evaluate(({ clipboard }) => {
