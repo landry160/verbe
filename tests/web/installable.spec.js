@@ -21,6 +21,25 @@ test('la fiche de l’app est complète et ses icônes existent', async ({ page,
   }
 });
 
+// Sur iPhone et iPad, l'app installée s'ouvre sur son logo (outils/ecrans-ouverture.mjs) : iOS ignore une image qui n'a
+// pas la taille EXACTE de l'écran et montre alors une page blanche. 22 modèles, chacun en clair et en sombre.
+test('sur iPhone et iPad, chaque écran d’ouverture existe à la taille exacte de son écran', async ({ page, request }) => {
+  await ouvrir(page);
+  const liens = await page.locator('link[rel="apple-touch-startup-image"]').evaluateAll(l => l.map(e => ({ href: e.getAttribute('href'), media: e.getAttribute('media') })));
+  expect(liens).toHaveLength(44);
+  expect(new Set(liens.map(l => l.media)).size).toBe(44);
+  expect(liens.filter(l => l.media.includes('(prefers-color-scheme: light)'))).toHaveLength(22);
+  for (const { href, media } of liens) {
+    const m = /device-width: (\d+)px\) and \(device-height: (\d+)px\) and \(-webkit-device-pixel-ratio: (\d)\) and \(orientation: portrait\)$/.exec(media);
+    expect(m, media).not.toBeNull();
+    const [w, h, r] = [Number(m[1]), Number(m[2]), Number(m[3])];
+    const rep = await request.get('/app/' + href);
+    expect(rep.status(), href).toBe(200);
+    const png = await rep.body(); // largeur et hauteur : octets 16 à 23 de l'en-tête IHDR
+    expect([png.readUInt32BE(16), png.readUInt32BE(20)], href).toEqual([w * r, h * r]);
+  }
+});
+
 test('Verbe s’ouvre sans réseau une fois visité', async ({ page, context }) => {
   await ouvrir(page);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null, null, { timeout: 15000 });
