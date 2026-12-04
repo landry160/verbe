@@ -1,3 +1,5 @@
+<img src="logo/verbe.svg" width="112" alt="Logo de Verbe">
+
 # Verbe : dictée vocale
 
 [![Tests](https://github.com/landry160/verbe/actions/workflows/tests.yml/badge.svg)](https://github.com/landry160/verbe/actions/workflows/tests.yml)
