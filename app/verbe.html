@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-NhLH7gDfb6gZ17OdZc6FVI4I2ltn+4GDISuyd8YHybA='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-FfD9BnypxldCmlAXRuLsDeBRjVy0xj3IGTWZm7tgPrA='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -1443,7 +1443,7 @@ async function polishAround(text, plan) {
 var MotsUI = {
 	saveT: 0,
 	wordRow(w = {}) {
-		return `<li class="mrow"><input class="m-word" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Mot, écrit comme tu le veux" placeholder="Mot (ex. : SlideFabrik)" value="${esc(w.word || "")}"><input class="m-heard" type="text" maxlength="160" autocomplete="off" spellcheck="false" aria-label="Ce que Verbe entend, facultatif" placeholder="Ce qu’il entend (facultatif)" value="${esc(w.heard || "")}"><button class="iconbtn" type="button" data-rm aria-label="Retirer ce mot" title="Retirer">${icon("x", 18)}</button></li>`;
+		return `<li class="mrow"><input class="m-word" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Mot, écrit comme tu le veux" placeholder="Mot (ex. : CuivreLab)" value="${esc(w.word || "")}"><input class="m-heard" type="text" maxlength="160" autocomplete="off" spellcheck="false" aria-label="Ce que Verbe entend, facultatif" placeholder="Ce qu’il entend (facultatif)" value="${esc(w.heard || "")}"><button class="iconbtn" type="button" data-rm aria-label="Retirer ce mot" title="Retirer">${icon("x", 18)}</button></li>`;
 	},
 	snipRow(s = {}) {
 		return `<li class="mrow mrow-snip"><input class="m-name" type="text" maxlength="40" autocomplete="off" aria-label="Nom du texte" placeholder="Nom (ex. : signature)" value="${esc(s.name || "")}"><button class="iconbtn" type="button" data-rm aria-label="Retirer ce texte" title="Retirer">${icon("x", 18)}</button><textarea class="m-text" rows="3" maxlength="2000" aria-label="Texte écrit à sa place" placeholder="Le texte écrit à sa place">${esc(s.text || "")}</textarea></li>`;

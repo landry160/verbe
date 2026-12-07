@@ -39,7 +39,7 @@ const DEFAULTS = {
   repasteSc: { on: true, ctrl: true, shift: true, alt: false, meta: false, code: 'Digit9', key: '9' }, /* allumé par défaut (demande du 24 nov.) */
   rewriteSc: { on: false, ctrl: true, shift: true, alt: false, meta: false, code: 'Digit7', key: '7' },
   llm: {},
-  words: [], /* Mes mots : [{ word: 'SlideFabrik', heard: 'slide fabrique' }] */
+  words: [], /* Mes mots : [{ word: 'CuivreLab', heard: 'cuivre labe' }] */
   snippets: [], /* Textes tout prêts : [{ name: 'signature', text: '…' }] */
 };
 

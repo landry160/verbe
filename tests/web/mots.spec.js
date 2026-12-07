@@ -2,12 +2,12 @@
 const { test, expect, REGLAGES, ouvrir, rouvrir, dicter } = require('./aides');
 
 const MOTS = [
-  { word: 'SlideFabrik', heard: 'slide fabrique, slide fabric' },
+  { word: 'CuivreLab', heard: 'cuivre labe, cuivre lab' },
   { word: 'Groq', heard: 'grok' },
   { word: 'Granby', heard: '' },
-  { word: 'Intelligence Industrielle', heard: '' },
+  { word: 'Salon Afrika', heard: '' },
 ];
-const SIGNATURE = 'Landry T.\nIntelligence Industrielle\n450 555-0123';
+const SIGNATURE = 'Landry T.\nSalon Afrika\n450 555-0123';
 const TEXTES = [
   { name: 'signature', text: SIGNATURE },
   { name: 'mon courriel', text: 'landry@exemple.ca' },
@@ -27,7 +27,7 @@ const finir = (page, brut) =>
 test('Mes mots partent à Whisper dans « prompt », entiers et sous la limite', async ({ page, groq }) => {
   await ouvrir(page, { reglages: AVEC_MOTS });
   await dicter(page);
-  expect(groq.envois[0].champs.prompt).toBe('SlideFabrik, Groq, Granby, Intelligence Industrielle.');
+  expect(groq.envois[0].champs.prompt).toBe('CuivreLab, Groq, Granby, Salon Afrika.');
 
   // une longue liste : on garde les premiers mots, jamais un mot coupé, et la limite de 224 jetons
   const r = await page.evaluate(() => {
@@ -53,7 +53,7 @@ test('sans mots, aucun « prompt » ; Mistral ne reçoit jamais de « prompt »'
   const corps = [];
   await page.context().route('https://api.mistral.ai/v1/audio/transcriptions', route => {
     corps.push(route.request().postDataBuffer().toString('latin1'));
-    return route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: JSON.stringify({ text: 'Bonjour slide fabrique.' }) });
+    return route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' }, body: JSON.stringify({ text: 'Bonjour cuivre labe.' }) });
   });
   const mistral = await rouvrir(page);
   await mistral.evaluate(m => { const S = window.Verbe.Settings; S.d.provider = 'mistral'; S.d.keys.mistral = 'cle-test'; S.d.words = m; S.save(); }, MOTS);
@@ -62,18 +62,18 @@ test('sans mots, aucun « prompt » ; Mistral ne reçoit jamais de « prompt »'
   expect(corps[0]).toContain('name="model"');
   expect(corps[0]).not.toContain('name="prompt"');
   // les remplacements marchent quand même pour Mistral
-  expect(await mistral.evaluate(() => window.Verbe.App.last.text)).toBe('Bonjour SlideFabrik.');
+  expect(await mistral.evaluate(() => window.Verbe.App.last.text)).toBe('Bonjour CuivreLab.');
 });
 
 test('« entendu → écrit » : sans tenir compte des majuscules, sur des mots entiers seulement', async ({ page }) => {
   await ouvrir(page, { reglages: AVEC_MOTS });
   const CAS = [
-    ['On ouvre slide fabrique demain.', 'On ouvre SlideFabrik demain.'],
-    ['Slide Fabrique, puis SLIDE-FABRIQUE et slide fabric.', 'SlideFabrik, puis SlideFabrik et SlideFabrik.'],
+    ['On ouvre cuivre labe demain.', 'On ouvre CuivreLab demain.'],
+    ['Cuivre Labe, puis CUIVRE-LABE et cuivre lab.', 'CuivreLab, puis CuivreLab et CuivreLab.'],
     ['La clé grok et l’API Grok.', 'La clé Groq et l’API Groq.'],
-    ['À granby, chez intelligence industrielle.', 'À Granby, chez Intelligence Industrielle.'],
+    ['À granby, chez salon afrika.', 'À Granby, chez Salon Afrika.'],
     // des mots proches ne bougent pas
-    ['Les slide fabriques et le grokking restent; groky aussi.', 'Les slide fabriques et le grokking restent; groky aussi.'],
+    ['Les cuivre labes et le grokking restent; groky aussi.', 'Les cuivre labes et le grokking restent; groky aussi.'],
     ['Granbyen et supergrok.', 'Granbyen et supergrok.'],
   ];
   for (const [dit, attendu] of CAS) {
@@ -82,13 +82,13 @@ test('« entendu → écrit » : sans tenir compte des majuscules, sur des mots 
 });
 
 test('ordre : mes mots, puis les commandes, puis le texte propre (qui voit les bons mots)', async ({ page, groq }) => {
-  groq.texte = 'Slide fabrique virgule c’est prêt avec grok point final';
+  groq.texte = 'Cuivre labe virgule c’est prêt avec grok point final';
   groq.nettoye = renvoyer;
   await ouvrir(page, { reglages: { ...AVEC_MOTS, autoClean: true } });
   await dicter(page);
   expect(groq.corpsChats).toHaveLength(1);
-  expect(groq.corpsChats[0].messages[1].content).toContain('SlideFabrik, c’est prêt avec Groq.');
-  expect(await page.evaluate(() => window.Verbe.App.last.text)).toBe('SlideFabrik, c’est prêt avec Groq.');
+  expect(groq.corpsChats[0].messages[1].content).toContain('CuivreLab, c’est prêt avec Groq.');
+  expect(await page.evaluate(() => window.Verbe.App.last.text)).toBe('CuivreLab, c’est prêt avec Groq.');
 });
 
 test('texte tout prêt : une dictée qui n’est que son nom donne le texte tel quel', async ({ page, groq }) => {
@@ -132,7 +132,7 @@ test('texte tout prêt : jamais remplacé par surprise dans une phrase normale',
 });
 
 test('Whisper qui recopie la liste de mots sur du silence n’écrit rien', async ({ page, groq }) => {
-  groq.texte = 'SlideFabrik, Groq, Granby, Intelligence Industrielle.';
+  groq.texte = 'CuivreLab, Groq, Granby, Salon Afrika.';
   await ouvrir(page, { reglages: AVEC_MOTS });
   await dicter(page);
   expect(await page.evaluate(() => window.Verbe.App.items[0].status)).toBe('error');
@@ -146,8 +146,8 @@ test('Réglages › Texte : ajouter, modifier, retirer ; une ligne vide est igno
   await expect(mots).toHaveCount(0);
 
   await page.click('#btn-word-add');
-  await mots.nth(0).locator('.m-word').fill('SlideFabrik');
-  await mots.nth(0).locator('.m-heard').fill('slide fabrique');
+  await mots.nth(0).locator('.m-word').fill('CuivreLab');
+  await mots.nth(0).locator('.m-heard').fill('cuivre labe');
   await page.click('#btn-word-add');
   await mots.nth(1).locator('.m-word').fill('Groq');
   await page.click('#btn-word-add'); // ligne laissée vide
@@ -159,22 +159,22 @@ test('Réglages › Texte : ajouter, modifier, retirer ; une ligne vide est igno
   await textes.nth(0).locator('.m-name').fill('signature');
   await textes.nth(0).locator('.m-text').fill('Landry\nVerbe');
 
-  await mots.nth(0).locator('.m-word').fill('SlideFabriK'); // modifier
+  await mots.nth(0).locator('.m-word').fill('CuivreLaB'); // modifier
   await mots.nth(1).locator('[data-rm]').click(); // retirer « Groq »
   await expect(mots).toHaveCount(2);
 
   const garde = () => page.evaluate(() => { const s = JSON.parse(localStorage.getItem('verbe.reglages.v1')); return { words: s.words, snippets: s.snippets }; });
   await expect.poll(garde).toEqual({
-    words: [{ word: 'SlideFabriK', heard: 'slide fabrique' }],
+    words: [{ word: 'CuivreLaB', heard: 'cuivre labe' }],
     snippets: [{ name: 'signature', text: 'Landry\nVerbe' }],
   });
 
   const plusTard = await rouvrir(page, '#reglages/texte');
   await expect(plusTard.locator('#words-list .mrow')).toHaveCount(1);
-  await expect(plusTard.locator('#words-list .m-word')).toHaveValue('SlideFabriK');
-  await expect(plusTard.locator('#words-list .m-heard')).toHaveValue('slide fabrique');
+  await expect(plusTard.locator('#words-list .m-word')).toHaveValue('CuivreLaB');
+  await expect(plusTard.locator('#words-list .m-heard')).toHaveValue('cuivre labe');
   await expect(plusTard.locator('#snips-list .m-text')).toHaveValue('Landry\nVerbe');
-  expect(await plusTard.evaluate(() => window.Verbe.fixWords('slide fabrique'))).toBe('SlideFabriK');
+  expect(await plusTard.evaluate(() => window.Verbe.fixWords('cuivre labe'))).toBe('CuivreLaB');
 
   // tout retirer : les listes se vident
   await plusTard.locator('#words-list [data-rm]').click();

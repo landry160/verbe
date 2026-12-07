@@ -45,8 +45,8 @@ test.afterEach(() => {
 test('Mes mots et un texte tout prêt, réglés dans la fenêtre, servent dans la bulle', async () => {
   await principale.evaluate(() => { location.hash = '#reglages/texte'; });
   await principale.click('#btn-word-add');
-  await principale.locator('#words-list .m-word').fill('SlideFabrik');
-  await principale.locator('#words-list .m-heard').fill('slide fabrique');
+  await principale.locator('#words-list .m-word').fill('CuivreLab');
+  await principale.locator('#words-list .m-heard').fill('cuivre labe');
   await principale.click('#btn-snip-add');
   await principale.locator('#snips-list .m-name').fill('signature');
   await principale.locator('#snips-list .m-text').fill('Landry\nVerbe');
@@ -54,8 +54,8 @@ test('Mes mots et un texte tout prêt, réglés dans la fenêtre, servent dans l
 
   await expect
     .poll(() => bulle.evaluate(() => ({ mots: window.Verbe.Settings.d.words, textes: window.Verbe.Settings.d.snippets })))
-    .toEqual({ mots: [{ word: 'SlideFabrik', heard: 'slide fabrique' }], textes: [{ name: 'signature', text: 'Landry\nVerbe' }] });
-  expect(await bulle.evaluate(() => window.Verbe.fixWords('On ouvre slide fabrique.'))).toBe('On ouvre SlideFabrik.');
+    .toEqual({ mots: [{ word: 'CuivreLab', heard: 'cuivre labe' }], textes: [{ name: 'signature', text: 'Landry\nVerbe' }] });
+  expect(await bulle.evaluate(() => window.Verbe.fixWords('On ouvre cuivre labe.'))).toBe('On ouvre CuivreLab.');
   expect(await bulle.evaluate(() => window.Verbe.wholeSnippet('Insère ma signature.'))).toBe('Landry\nVerbe');
-  expect(await bulle.evaluate(() => window.Verbe.wordsPrompt())).toBe('SlideFabrik.');
+  expect(await bulle.evaluate(() => window.Verbe.wordsPrompt())).toBe('CuivreLab.');
 });

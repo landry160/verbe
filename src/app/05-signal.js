@@ -164,7 +164,7 @@ function dropHintEcho(text, hint) {
   return hint && hint.includes(',') && looseText(text) === looseText(hint) ? '' : text;
 }
 /* « entendu → écrit », sans tenir compte des majuscules, sur des mots entiers ; le mot lui-même
-   reprend aussi son écriture (« slidefabrik » → « SlideFabrik ») */
+   reprend aussi son écriture (« cuivrelab » → « CuivreLab ») */
 function fixWords(text) {
   const map = new Map(), key = v => v.trim().toLowerCase().replace(/’/g, '\'').replace(/[\s-]+/g, ' ');
   for (const { word, heard } of wordList()) {
@@ -235,7 +235,7 @@ async function polishAround(text, plan) {
 const MotsUI = {
   saveT: 0,
   wordRow(w = {}) {
-    return `<li class="mrow"><input class="m-word" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Mot, écrit comme tu le veux" placeholder="Mot (ex. : SlideFabrik)" value="${esc(w.word || '')}">`
+    return `<li class="mrow"><input class="m-word" type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-label="Mot, écrit comme tu le veux" placeholder="Mot (ex. : CuivreLab)" value="${esc(w.word || '')}">`
       + `<input class="m-heard" type="text" maxlength="160" autocomplete="off" spellcheck="false" aria-label="Ce que Verbe entend, facultatif" placeholder="Ce qu’il entend (facultatif)" value="${esc(w.heard || '')}">`
       + `<button class="iconbtn" type="button" data-rm aria-label="Retirer ce mot" title="Retirer">${icon('x', 18)}</button></li>`;
   },

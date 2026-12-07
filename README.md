@@ -113,10 +113,10 @@ et, à partir de 3 jours, la série de jours de suite. Rien ne s'affiche avant l
 
 Dans **Réglages › Texte**, deux listes : ajouter, modifier, retirer (une ligne vide est ignorée).
 
-- **Mes mots** : noms propres et jargon (SlideFabrik, Groq, Granby…). Ils partent à Whisper comme indice
+- **Mes mots** : noms propres et jargon (CuivreLab, Groq, Granby…). Ils partent à Whisper comme indice
   (champ `prompt`, Groq et OpenAI seulement ; limité à environ 224 jetons, les premiers mots de la liste d'abord).
-  « Ce qu'il entend » (ex. « slide fabrique ») est remplacé par le mot, sans tenir compte des majuscules
-  et sur des mots entiers seulement (« slide fabriques » ne bouge pas). Plusieurs façons : sépare-les par des virgules.
+  « Ce qu'il entend » (ex. « cuivre labe ») est remplacé par le mot, sans tenir compte des majuscules
+  et sur des mots entiers seulement (« cuivre labes » ne bouge pas). Plusieurs façons : sépare-les par des virgules.
 - **Textes tout prêts** : un nom court donne un texte (signature, courriel, formule de politesse, sur plusieurs lignes au besoin).
   Il se déclenche seulement si la dictée n'est **que** son nom (« Signature. », « Insère ma signature. »),
   ou par une phrase à part qui commence par « insère » (« Merci. Insère ma signature. »).
