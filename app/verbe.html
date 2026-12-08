@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-r/vv7RqPSEXhDwhqDLkqBv2bIaATPaPJV2QkzFzr1kg='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-WyIj1vc7L8+xOe7kaC6PG1uoEO6gT0JSwMjL1Xv9D8o='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -425,11 +425,24 @@ function dureePause(retryAfter, maintenant = Date.now()) {
 	if (retryAfter) ms = /^\d+(\.\d+)?$/.test(retryAfter.trim()) ? Number(retryAfter) * 1e3 : Date.parse(retryAfter) - maintenant;
 	return Number.isFinite(ms) ? Math.min(Math.max(ms, MINUTE), 360 * MINUTE) : 10 * MINUTE;
 }
-/** Essaie les modèles l'un après l'autre, au plus `max` fois : s'arrête au premier succès, ou au premier refus qui ne
-*  vaut pas un autre essai. `prochain` donne le modèle suivant (null : plus rien à essayer), `envoyer` fait l'appel,
-*  `refuse` est prévenu de chaque refus (oublier un modèle retiré, en laisser reposer un autre). Une erreur de réseau
-*  remonte telle quelle : un autre modèle chez le même fournisseur ne passerait pas mieux. */
-async function avecSecours(prochain, envoyer, refuse = () => {}, max = 3) {
+/** Chez Groq, chaque modèle a sa propre limite : un modèle retiré, à sa limite ou en panne cède sa place (3 essais).
+*  Ailleurs (OpenAI, Mistral…), la limite et le crédit valent pour tout le compte : on ne change de modèle que s'il
+*  est retiré (400, 404), une seule fois. */
+function politique(pid) {
+	return pid === "groq" ? {
+		max: 3,
+		relancer: essayerUnAutre
+	} : {
+		max: 2,
+		relancer: (s) => s === 400 || s === 404
+	};
+}
+/** Essaie les modèles l'un après l'autre, selon la politique du fournisseur : s'arrête au premier succès, ou au
+*  premier refus qui ne vaut pas un autre essai. `prochain` donne le modèle suivant (null : plus rien à essayer),
+*  `envoyer` fait l'appel, `refuse` est prévenu de chaque refus (oublier un modèle retiré, en laisser reposer un
+*  autre). Une erreur de réseau au premier essai remonte telle quelle ; après un refus, c'est ce refus qui est rendu
+*  (« limite atteinte » dit mieux ce qui se passe qu'une coupure). */
+async function avecSecours(prochain, envoyer, refuse = () => {}, { max, relancer } = politique("groq")) {
 	const essayes = /* @__PURE__ */ new Set();
 	const refus = [];
 	let reponse = null;
@@ -438,12 +451,19 @@ async function avecSecours(prochain, envoyer, refuse = () => {}, max = 3) {
 		const m = await prochain(essayes);
 		if (!m) break;
 		essayes.add(m);
+		let r;
+		try {
+			r = await envoyer(m);
+		} catch (e) {
+			if (reponse) break;
+			throw e;
+		}
+		reponse = r;
 		modele = m;
-		reponse = await envoyer(m);
-		if (reponse.ok) break;
-		refus.push(`${m} ${reponse.status}`);
-		refuse(m, reponse);
-		if (!essayerUnAutre(reponse.status)) break;
+		if (r.ok) break;
+		refus.push(`${m} ${r.status}`);
+		refuse(m, r);
+		if (!relancer(r.status)) break;
 	}
 	return {
 		reponse,
@@ -1297,21 +1317,24 @@ var LLMRun = {
 	ids: {},
 	pause: {}
 };
-async function llmIds(pid, key) {
+async function llmIds(pid, key, signal) {
 	if (LLMRun.ids[pid]) return LLMRun.ids[pid];
 	try {
-		const r = await fetch(LLM[pid].list, { headers: { Authorization: `Bearer ${key}` } });
+		const r = await fetch(LLM[pid].list, {
+			headers: { Authorization: `Bearer ${key}` },
+			signal
+		});
 		if (r.ok) return LLMRun.ids[pid] = ((await r.json()).data || []).map((m) => m.id);
 	} catch (e) {}
 	return null;
 }
-async function polishModel(pid, key, essayes = /* @__PURE__ */ new Set()) {
+async function polishModel(pid, key, essayes = /* @__PURE__ */ new Set(), signal) {
 	const L = LLM[pid];
 	if (L.fixed) return essayes.has(L.fixed) ? null : L.fixed;
 	const libre = (m) => !!m && !essayes.has(m) && !(LLMRun.pause[m] > Date.now());
 	const retenu = (Settings.d.llm || {})[pid];
 	if (libre(retenu)) return retenu;
-	const model = modelesAEssayer(L.prefer, await llmIds(pid, key), retenu).find(libre) || null;
+	const model = modelesAEssayer(L.prefer, await llmIds(pid, key, signal), retenu).find(libre) || null;
 	if (model && !retenu) {
 		Settings.d.llm = Object.assign({}, Settings.d.llm, { [pid]: model });
 		Settings.save();
@@ -1323,7 +1346,7 @@ function llmRefused(pid, model, r) {
 		delete Settings.d.llm[pid];
 		Settings.save();
 	}
-	if (r.status === 429) LLMRun.pause[model] = Date.now() + dureePause(r.headers.get("retry-after"));
+	if (r.status === 429 && pid === "groq") LLMRun.pause[model] = Date.now() + dureePause(r.headers.get("retry-after"));
 }
 var PASTE_LANGS = {
 	fr: ["Français", "français"],
@@ -1364,7 +1387,7 @@ async function polishText(text, opts) {
 	const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 3e4);
 	let res;
 	try {
-		({reponse: res} = await avecSecours((essayes) => polishModel(pid, key, essayes), (model) => fetch(LLM[pid].url, {
+		({reponse: res} = await avecSecours((essayes) => polishModel(pid, key, essayes, ctrl.signal), (model) => fetch(LLM[pid].url, {
 			method: "POST",
 			signal: ctrl.signal,
 			headers: {
@@ -1383,7 +1406,7 @@ async function polishText(text, opts) {
 					content: `<dictee>\n${text}\n</dictee>`
 				}]
 			})
-		}), (model, r) => llmRefused(pid, model, r)));
+		}), (model, r) => llmRefused(pid, model, r), politique(pid)));
 	} catch (e) {
 		throw userError("network", `Impossible de joindre ${P.name} pour nettoyer le texte.`, "Ton texte d’origine est gardé.");
 	} finally {
@@ -1587,7 +1610,7 @@ async function rewriteText(text, order) {
 	const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45e3);
 	let res;
 	try {
-		({reponse: res} = await avecSecours((essayes) => polishModel(pid, key, essayes), (model) => fetch(LLM[pid].url, {
+		({reponse: res} = await avecSecours((essayes) => polishModel(pid, key, essayes, ctrl.signal), (model) => fetch(LLM[pid].url, {
 			method: "POST",
 			signal: ctrl.signal,
 			headers: {
@@ -1606,7 +1629,7 @@ async function rewriteText(text, order) {
 					content: `<consigne>${bare(order)}</consigne>\n<texte>\n${bare(text.trim())}\n</texte>`
 				}]
 			})
-		}), (model, r) => llmRefused(pid, model, r)));
+		}), (model, r) => llmRefused(pid, model, r), politique(pid)));
 	} catch (e) {
 		throw userError("network", `Impossible de joindre ${P.name} pour réécrire le texte.`, "Ton texte n’a pas changé.");
 	} finally {

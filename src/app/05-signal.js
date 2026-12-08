@@ -45,10 +45,10 @@ function polishProvider() {
 /* Pour la séance : la liste des modèles de chaque fournisseur (lue au plus une fois, seulement quand il faut
    choisir) et les modèles au repos (limite atteinte) jusqu'à l'heure dite. */
 const LLMRun = { ids: {}, pause: {} };
-async function llmIds(pid, key) {
+async function llmIds(pid, key, signal) {
   if (LLMRun.ids[pid]) return LLMRun.ids[pid];
   try {
-    const r = await fetch(LLM[pid].list, { headers: { Authorization: `Bearer ${key}` } });
+    const r = await fetch(LLM[pid].list, { headers: { Authorization: `Bearer ${key}` }, signal });
     if (r.ok) return (LLMRun.ids[pid] = ((await r.json()).data || []).map(m => m.id));
   } catch (e) { /* liste injoignable : on suit l'ordre de préférence */ }
   return null;
@@ -56,20 +56,21 @@ async function llmIds(pid, key) {
 /* Le modèle à essayer : celui retenu dans les réglages tant qu'il répond (aucun appel de plus), sinon le suivant de
    la liste du fournisseur, sans ceux déjà essayés pour ce texte ni ceux au repos. Un modèle n'est retenu que s'il n'y
    en avait pas (ou plus : retiré) ; un repos passager ne change pas le choix. */
-async function polishModel(pid, key, essayes = new Set()) {
+async function polishModel(pid, key, essayes = new Set(), signal) {
   const L = LLM[pid];
   if (L.fixed) return essayes.has(L.fixed) ? null : L.fixed;
   const libre = m => !!m && !essayes.has(m) && !(LLMRun.pause[m] > Date.now());
   const retenu = (Settings.d.llm || {})[pid];
   if (libre(retenu)) return retenu;
-  const model = modelesAEssayer(L.prefer, await llmIds(pid, key), retenu).find(libre) || null;
+  const model = modelesAEssayer(L.prefer, await llmIds(pid, key, signal), retenu).find(libre) || null;
   if (model && !retenu) { Settings.d.llm = Object.assign({}, Settings.d.llm, { [pid]: model }); Settings.save(); }
   return model;
 }
-/* Un modèle a refusé : retiré (404, 400) → on l'oublie ; limite atteinte (429) → il se repose le temps dit. */
+/* Un modèle a refusé : retiré (404, 400) → on l'oublie ; à sa limite chez Groq (429) → il se repose le temps dit.
+   Ailleurs, une limite vaut pour tout le compte : aucun modèle ne se repose à la place des autres. */
 function llmRefused(pid, model, r) {
   if ((r.status === 404 || r.status === 400) && (Settings.d.llm || {})[pid] === model) { delete Settings.d.llm[pid]; Settings.save(); }
-  if (r.status === 429) LLMRun.pause[model] = Date.now() + dureePause(r.headers.get('retry-after'));
+  if (r.status === 429 && pid === 'groq') LLMRun.pause[model] = Date.now() + dureePause(r.headers.get('retry-after'));
 }
 /* « Coller en » (traduction) et ton selon l'app (bureau) : le même appel que le texte propre,
    avec la même protection (la dictée entre balises, jamais une consigne). Un seul appel fait tout. */
@@ -110,11 +111,11 @@ async function polishText(text, opts) {
   let res;
   try {
     /* un modèle retiré ou à sa limite : le suivant prend le relais (3 essais au plus, dans les 30 s) */
-    ({ reponse: res } = await avecSecours(essayes => polishModel(pid, key, essayes), model => fetch(LLM[pid].url, {
+    ({ reponse: res } = await avecSecours(essayes => polishModel(pid, key, essayes, ctrl.signal), model => fetch(LLM[pid].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, temperature: 0.2, ...extrasDuModele(pid, model), messages: [{ role: 'system', content: system },{ role: 'user', content: `<dictee>\n${text}\n</dictee>` }] }),
-    }), (model, r) => llmRefused(pid, model, r)));
+    }), (model, r) => llmRefused(pid, model, r), politique(pid)));
   } catch (e) {
     throw userError('network', `Impossible de joindre ${P.name} pour nettoyer le texte.`, 'Ton texte d’origine est gardé.');
   } finally { clearTimeout(timer); }
@@ -320,11 +321,11 @@ async function rewriteText(text, order) {
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
   let res;
   try {
-    ({ reponse: res } = await avecSecours(essayes => polishModel(pid, key, essayes), model => fetch(LLM[pid].url, {
+    ({ reponse: res } = await avecSecours(essayes => polishModel(pid, key, essayes, ctrl.signal), model => fetch(LLM[pid].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ model, temperature: 0.3, ...extrasDuModele(pid, model), messages: [{ role: 'system', content: REWRITE_PROMPT }, { role: 'user', content: `<consigne>${bare(order)}</consigne>\n<texte>\n${bare(text.trim())}\n</texte>` }] }),
-    }), (model, r) => llmRefused(pid, model, r)));
+    }), (model, r) => llmRefused(pid, model, r), politique(pid)));
   } catch (e) {
     throw userError('network', `Impossible de joindre ${P.name} pour réécrire le texte.`, 'Ton texte n’a pas changé.');
   } finally { clearTimeout(timer); }

@@ -6,7 +6,7 @@ import { encodeWav, splitAtSilences, VOICE_DB, VOICE_FRAMES, analyzeSpeech, TRIM
 import { cleanTranscript, applyVoiceCommands, countWords } from '@lib/texte';
 import { appCategory } from '@lib/apps';
 import { cmpVer } from '@lib/versions';
-import { modelesAEssayer, extrasDuModele, avecSecours, dureePause } from '@lib/modeles';
+import { modelesAEssayer, extrasDuModele, avecSecours, dureePause, politique } from '@lib/modeles';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 const now = () => performance.now();

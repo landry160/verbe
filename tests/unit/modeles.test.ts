@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { avecSecours, dureePause, essayerUnAutre, estDuTexte, extrasDuModele, modelesAEssayer } from '@lib/modeles';
+import { avecSecours, dureePause, essayerUnAutre, estDuTexte, extrasDuModele, modelesAEssayer, politique } from '@lib/modeles';
 
 // La liste que Groq donne en décembre 2026 (voix, filtres et modèles de texte mêlés)
 const GROQ = ['whisper-large-v3', 'whisper-large-v3-turbo', 'openai/gpt-oss-20b', 'openai/gpt-oss-120b', 'openai/gpt-oss-safeguard-20b', 'qwen/qwen3.8-27b', 'canopylabs/orpheus-v1-english', 'meta-llama/llama-prompt-guard-2-86m', 'groq/compound'];
@@ -97,7 +97,44 @@ describe('avec secours', () => {
     expect(r.modele).toBeNull();
   });
 
-  test('une erreur de réseau remonte telle quelle', async () => {
+  test('une erreur de réseau au premier essai remonte telle quelle', async () => {
     await expect(avecSecours(dans(PREFER), async () => { throw new TypeError('Failed to fetch'); })).rejects.toThrow('Failed to fetch');
+  });
+
+  test('une coupure après une limite : la limite est rendue, pas la coupure', async () => {
+    const r = await avecSecours(dans(PREFER), async (m) => { if (m === PREFER[0]) return rep(429); throw new DOMException('coupé', 'AbortError'); });
+    expect(r.reponse?.status).toBe(429);
+    expect(r.modele).toBe(PREFER[0]);
+  });
+});
+
+describe('ailleurs que chez Groq, la limite vaut pour tout le compte', () => {
+  const rep = (statut: number) => new Response('{}', { status: statut });
+  const dans = (liste: string[]) => async (essayes: ReadonlySet<string>) => liste.find((m) => !essayes.has(m)) ?? null;
+  const OPENAI = ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-5-mini'];
+
+  test('Groq : 3 essais, relance sur limite et panne ; ailleurs : 2 essais, seulement pour un modèle retiré', () => {
+    expect(politique('groq').max).toBe(3);
+    expect(politique('groq').relancer(429)).toBe(true);
+    for (const pid of ['openai', 'mistral']) {
+      const p = politique(pid);
+      expect(p.max).toBe(2);
+      expect([400, 404].map(p.relancer)).toEqual([true, true]);
+      expect([401, 413, 429, 500, 503].map(p.relancer)).toEqual([false, false, false, false, false]);
+    }
+  });
+
+  test('OpenAI sans crédit (429) : un seul essai, aucun modèle de plus', async () => {
+    const envoyes: string[] = [];
+    const r = await avecSecours(dans(OPENAI), async (m) => { envoyes.push(m); return rep(429); }, undefined, politique('openai'));
+    expect(envoyes).toEqual(['gpt-4.1-mini']);
+    expect(r.reponse?.status).toBe(429);
+  });
+
+  test('OpenAI, modèle retiré (404) : le suivant, puis on s’arrête', async () => {
+    const envoyes: string[] = [];
+    const r = await avecSecours(dans(OPENAI), async (m) => { envoyes.push(m); return rep(404); }, undefined, politique('openai'));
+    expect(envoyes).toEqual(['gpt-4.1-mini', 'gpt-4o-mini']);
+    expect(r.reponse?.status).toBe(404);
   });
 });

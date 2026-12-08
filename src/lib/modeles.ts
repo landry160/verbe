@@ -37,21 +37,34 @@ export function dureePause(retryAfter: string | null, maintenant = Date.now()): 
   return Number.isFinite(ms) ? Math.min(Math.max(ms, MINUTE), 360 * MINUTE) : 10 * MINUTE;
 }
 
+export interface Politique {
+  max: number;
+  relancer: (statut: number) => boolean;
+}
+
+/** Chez Groq, chaque modèle a sa propre limite : un modèle retiré, à sa limite ou en panne cède sa place (3 essais).
+ *  Ailleurs (OpenAI, Mistral…), la limite et le crédit valent pour tout le compte : on ne change de modèle que s'il
+ *  est retiré (400, 404), une seule fois. */
+export function politique(pid: string): Politique {
+  return pid === 'groq' ? { max: 3, relancer: essayerUnAutre } : { max: 2, relancer: (s) => s === 400 || s === 404 };
+}
+
 export interface Essais {
   reponse: Response | null;
   modele: string | null;
   refus: string[];
 }
 
-/** Essaie les modèles l'un après l'autre, au plus `max` fois : s'arrête au premier succès, ou au premier refus qui ne
- *  vaut pas un autre essai. `prochain` donne le modèle suivant (null : plus rien à essayer), `envoyer` fait l'appel,
- *  `refuse` est prévenu de chaque refus (oublier un modèle retiré, en laisser reposer un autre). Une erreur de réseau
- *  remonte telle quelle : un autre modèle chez le même fournisseur ne passerait pas mieux. */
+/** Essaie les modèles l'un après l'autre, selon la politique du fournisseur : s'arrête au premier succès, ou au
+ *  premier refus qui ne vaut pas un autre essai. `prochain` donne le modèle suivant (null : plus rien à essayer),
+ *  `envoyer` fait l'appel, `refuse` est prévenu de chaque refus (oublier un modèle retiré, en laisser reposer un
+ *  autre). Une erreur de réseau au premier essai remonte telle quelle ; après un refus, c'est ce refus qui est rendu
+ *  (« limite atteinte » dit mieux ce qui se passe qu'une coupure). */
 export async function avecSecours(
   prochain: (essayes: ReadonlySet<string>) => Promise<string | null>,
   envoyer: (modele: string) => Promise<Response>,
   refuse: (modele: string, reponse: Response) => void = () => {},
-  max = 3,
+  { max, relancer }: Politique = politique('groq'),
 ): Promise<Essais> {
   const essayes = new Set<string>();
   const refus: string[] = [];
@@ -61,12 +74,19 @@ export async function avecSecours(
     const m = await prochain(essayes);
     if (!m) break;
     essayes.add(m);
+    let r: Response;
+    try {
+      r = await envoyer(m);
+    } catch (e) {
+      if (reponse) break;
+      throw e;
+    }
+    reponse = r;
     modele = m;
-    reponse = await envoyer(m);
-    if (reponse.ok) break;
-    refus.push(`${m} ${reponse.status}`);
-    refuse(m, reponse);
-    if (!essayerUnAutre(reponse.status)) break;
+    if (r.ok) break;
+    refus.push(`${m} ${r.status}`);
+    refuse(m, r);
+    if (!relancer(r.status)) break;
   }
   return { reponse, modele, refus };
 }
