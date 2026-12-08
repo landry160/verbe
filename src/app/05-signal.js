@@ -28,7 +28,7 @@ async function decodeToMono16k(blob) {
    de la clé déjà donnée pour la transcription.
    ------------------------------------------------------------ */
 const LLM = {
-  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', list: 'https://api.groq.com/openai/v1/models', prefer: ['llama-3.3-70b-versatile', 'openai/gpt-oss-120b', 'openai/gpt-oss-20b', 'meta-llama/llama-4-maverick-17b-128e-instruct', 'llama-3.1-8b-instant'] },
+  groq: { url: 'https://api.groq.com/openai/v1/chat/completions', list: 'https://api.groq.com/openai/v1/models', prefer: ['openai/gpt-oss-120b', 'openai/gpt-oss-20b'] }, /* Llama 3.3, 3.1 et 4 : coupés par Groq en 2026 */
   openai: { url: 'https://api.openai.com/v1/chat/completions', list: 'https://api.openai.com/v1/models', prefer: ['gpt-4.1-mini', 'gpt-4o-mini', 'gpt-5-mini', 'gpt-4.1'] },
   mistral: { url: 'https://api.mistral.ai/v1/chat/completions', list: 'https://api.mistral.ai/v1/models', prefer: ['mistral-small-latest', 'mistral-medium-latest', 'mistral-large-latest'] },
   gemini: { url: 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions', fixed: 'gemini-flash-latest' },
@@ -42,21 +42,34 @@ function polishProvider() {
   if (has(Settings.d.provider)) return Settings.d.provider;
   return ['groq', 'openai', 'mistral', 'gemini'].find(has) || null;
 }
-async function polishModel(pid, key) {
-  const L = LLM[pid];
-  if (L.fixed) return L.fixed;
-  const cached = (Settings.d.llm || {})[pid];
-  if (cached) return cached;
-  let model = L.prefer[0];
+/* Pour la séance : la liste des modèles de chaque fournisseur (lue au plus une fois, seulement quand il faut
+   choisir) et les modèles au repos (limite atteinte) jusqu'à l'heure dite. */
+const LLMRun = { ids: {}, pause: {} };
+async function llmIds(pid, key) {
+  if (LLMRun.ids[pid]) return LLMRun.ids[pid];
   try {
-    const r = await fetch(L.list, { headers: { Authorization: `Bearer ${key}` } });
-    if (r.ok) {
-      const ids = ((await r.json()).data || []).map(m => m.id);
-      model = L.prefer.find(p => ids.includes(p)) || ids.find(id => !/whisper|tts|guard|audio|transcribe|embed|moderation|image|vision|realtime|search|orpheus|playai|compound|ocr/i.test(id)) || model;
-    }
-  } catch (e) { /* on garde le premier choix */ }
-  Settings.d.llm = Object.assign({}, Settings.d.llm, { [pid]: model }); Settings.save();
+    const r = await fetch(LLM[pid].list, { headers: { Authorization: `Bearer ${key}` } });
+    if (r.ok) return (LLMRun.ids[pid] = ((await r.json()).data || []).map(m => m.id));
+  } catch (e) { /* liste injoignable : on suit l'ordre de préférence */ }
+  return null;
+}
+/* Le modèle à essayer : celui retenu dans les réglages tant qu'il répond (aucun appel de plus), sinon le suivant de
+   la liste du fournisseur, sans ceux déjà essayés pour ce texte ni ceux au repos. Un modèle n'est retenu que s'il n'y
+   en avait pas (ou plus : retiré) ; un repos passager ne change pas le choix. */
+async function polishModel(pid, key, essayes = new Set()) {
+  const L = LLM[pid];
+  if (L.fixed) return essayes.has(L.fixed) ? null : L.fixed;
+  const libre = m => !!m && !essayes.has(m) && !(LLMRun.pause[m] > Date.now());
+  const retenu = (Settings.d.llm || {})[pid];
+  if (libre(retenu)) return retenu;
+  const model = modelesAEssayer(L.prefer, await llmIds(pid, key), retenu).find(libre) || null;
+  if (model && !retenu) { Settings.d.llm = Object.assign({}, Settings.d.llm, { [pid]: model }); Settings.save(); }
   return model;
+}
+/* Un modèle a refusé : retiré (404, 400) → on l'oublie ; limite atteinte (429) → il se repose le temps dit. */
+function llmRefused(pid, model, r) {
+  if ((r.status === 404 || r.status === 400) && (Settings.d.llm || {})[pid] === model) { delete Settings.d.llm[pid]; Settings.save(); }
+  if (r.status === 429) LLMRun.pause[model] = Date.now() + dureePause(r.headers.get('retry-after'));
 }
 /* « Coller en » (traduction) et ton selon l'app (bureau) : le même appel que le texte propre,
    avec la même protection (la dictée entre balises, jamais une consigne). Un seul appel fait tout. */
@@ -91,19 +104,21 @@ function llmPrompt({ clean = true, lang = '', tone = '' } = {}) {
 async function polishText(text, opts) {
   const pid = polishProvider();
   if (!pid) throw userError('no-llm', 'Le texte propre a besoin d’une clé.', 'Ajoute une clé Groq (gratuite) dans Réglages.');
-  const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim(), model = await polishModel(pid, key);
+  const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim();
+  const system = opts && (opts.lang || opts.tone) ? llmPrompt(opts) : POLISH_PROMPT;
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 30000);
   let res;
   try {
-    res = await fetch(LLM[pid].url, {
+    /* un modèle retiré ou à sa limite : le suivant prend le relais (3 essais au plus, dans les 30 s) */
+    ({ reponse: res } = await avecSecours(essayes => polishModel(pid, key, essayes), model => fetch(LLM[pid].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, temperature: 0.2, messages: [{ role: 'system', content: opts && (opts.lang || opts.tone) ? llmPrompt(opts) : POLISH_PROMPT },{ role: 'user', content: `<dictee>\n${text}\n</dictee>` }] }),
-    });
+      body: JSON.stringify({ model, temperature: 0.2, ...extrasDuModele(pid, model), messages: [{ role: 'system', content: system },{ role: 'user', content: `<dictee>\n${text}\n</dictee>` }] }),
+    }), (model, r) => llmRefused(pid, model, r)));
   } catch (e) {
     throw userError('network', `Impossible de joindre ${P.name} pour nettoyer le texte.`, 'Ton texte d’origine est gardé.');
   } finally { clearTimeout(timer); }
-  if (res.status === 404 || res.status === 400) { if (Settings.d.llm) { delete Settings.d.llm[pid]; Settings.save(); } }
+  if (!res) throw userError('rate', `Limite atteinte chez ${P.name}.`, 'Ton texte d’origine est gardé. Réessaie dans quelques minutes.');
   if (!res.ok) throw await httpError(res, P);
   const j = await res.json().catch(() => null);
   let out = String(j?.choices?.[0]?.message?.content || '');
@@ -300,20 +315,20 @@ async function rewriteText(text, order) {
   const pid = polishProvider();
   if (!pid) throw userError('no-llm', 'La réécriture a besoin d’une clé.', 'Ajoute une clé Groq (gratuite) dans Réglages.');
   if (text.length > REWRITE_MAX) throw userError('too-long', 'Sélection trop longue pour la réécrire.', 'Sélectionne un passage plus court.');
-  const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim(), model = await polishModel(pid, key);
+  const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim();
   const bare = s => String(s).replace(/<\/?(texte|consigne)>/gi, '');
   const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45000);
   let res;
   try {
-    res = await fetch(LLM[pid].url, {
+    ({ reponse: res } = await avecSecours(essayes => polishModel(pid, key, essayes), model => fetch(LLM[pid].url, {
       method: 'POST', signal: ctrl.signal,
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, temperature: 0.3, messages: [{ role: 'system', content: REWRITE_PROMPT }, { role: 'user', content: `<consigne>${bare(order)}</consigne>\n<texte>\n${bare(text.trim())}\n</texte>` }] }),
-    });
+      body: JSON.stringify({ model, temperature: 0.3, ...extrasDuModele(pid, model), messages: [{ role: 'system', content: REWRITE_PROMPT }, { role: 'user', content: `<consigne>${bare(order)}</consigne>\n<texte>\n${bare(text.trim())}\n</texte>` }] }),
+    }), (model, r) => llmRefused(pid, model, r)));
   } catch (e) {
     throw userError('network', `Impossible de joindre ${P.name} pour réécrire le texte.`, 'Ton texte n’a pas changé.');
   } finally { clearTimeout(timer); }
-  if (res.status === 404 || res.status === 400) { if (Settings.d.llm) { delete Settings.d.llm[pid]; Settings.save(); } }
+  if (!res) throw userError('rate', `Limite atteinte chez ${P.name}.`, 'Ton texte n’a pas changé. Réessaie dans quelques minutes.');
   if (!res.ok) throw await httpError(res, P);
   const j = await res.json().catch(() => null);
   let out = bare(String(j?.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '')).trim();

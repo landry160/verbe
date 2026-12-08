@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-FfD9BnypxldCmlAXRuLsDeBRjVy0xj3IGTWZm7tgPrA='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-r/vv7RqPSEXhDwhqDLkqBv2bIaATPaPJV2QkzFzr1kg='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -387,6 +387,70 @@ var cmpVer = (a, b) => {
 	for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
 	return 0;
 };
+// src/lib/modeles.ts
+/** Ce qui n'est pas un modèle de texte (voix, image, filtres, recherche…), quel que soit le fournisseur. */
+var PAS_DU_TEXTE = /whisper|tts|guard|audio|transcribe|embed|moderation|image|vision|realtime|search|orpheus|playai|compound|ocr/i;
+var estDuTexte = (id) => !PAS_DU_TEXTE.test(id);
+/** Les modèles à essayer, dans l'ordre : celui retenu (s'il est encore proposé), les préférés que le fournisseur
+*  propose, puis ses autres modèles de texte. Sans liste (injoignable) : le retenu, puis les préférés tels quels. */
+function modelesAEssayer(prefer, ids, retenu) {
+	const suite = ids ? [
+		retenu && ids.includes(retenu) ? retenu : "",
+		...prefer.filter((m) => ids.includes(m)),
+		...ids.filter(estDuTexte)
+	] : [retenu ?? "", ...prefer];
+	return [...new Set(suite.filter(Boolean))];
+}
+/** Paramètres propres au modèle. GPT-OSS (chez Groq) réfléchit avant d'écrire : pour une dictée, une réflexion
+*  courte suffit, et elle reste hors de la réponse (plus rapide, même texte). Un autre modèle refuserait ces champs. */
+function extrasDuModele(pid, modele) {
+	return pid === "groq" && /gpt-oss/.test(modele) ? {
+		reasoning_effort: "low",
+		include_reasoning: false
+	} : {};
+}
+/** Un refus qui vaut un essai avec un autre modèle : retiré (400, 404), demande trop grosse ou limite atteinte
+*  (413, 429), service surchargé (5xx). Une clé refusée (401, 403) ne change pas d'un modèle à l'autre. */
+var essayerUnAutre = (statut) => [
+	400,
+	404,
+	413,
+	429
+].includes(statut) || statut >= 500;
+var MINUTE = 6e4;
+/** Combien de temps laisser reposer un modèle à sa limite : ce que dit Retry-After (en secondes ou une date),
+*  entre 1 minute et 6 heures ; 10 minutes s'il ne dit rien. */
+function dureePause(retryAfter, maintenant = Date.now()) {
+	let ms = NaN;
+	if (retryAfter) ms = /^\d+(\.\d+)?$/.test(retryAfter.trim()) ? Number(retryAfter) * 1e3 : Date.parse(retryAfter) - maintenant;
+	return Number.isFinite(ms) ? Math.min(Math.max(ms, MINUTE), 360 * MINUTE) : 10 * MINUTE;
+}
+/** Essaie les modèles l'un après l'autre, au plus `max` fois : s'arrête au premier succès, ou au premier refus qui ne
+*  vaut pas un autre essai. `prochain` donne le modèle suivant (null : plus rien à essayer), `envoyer` fait l'appel,
+*  `refuse` est prévenu de chaque refus (oublier un modèle retiré, en laisser reposer un autre). Une erreur de réseau
+*  remonte telle quelle : un autre modèle chez le même fournisseur ne passerait pas mieux. */
+async function avecSecours(prochain, envoyer, refuse = () => {}, max = 3) {
+	const essayes = /* @__PURE__ */ new Set();
+	const refus = [];
+	let reponse = null;
+	let modele = null;
+	for (let i = 0; i < max; i++) {
+		const m = await prochain(essayes);
+		if (!m) break;
+		essayes.add(m);
+		modele = m;
+		reponse = await envoyer(m);
+		if (reponse.ok) break;
+		refus.push(`${m} ${reponse.status}`);
+		refuse(m, reponse);
+		if (!essayerUnAutre(reponse.status)) break;
+	}
+	return {
+		reponse,
+		modele,
+		refus
+	};
+}
 // \0verbe-app
 var $ = (s, r = document) => r.querySelector(s);
 var $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
@@ -1192,13 +1256,7 @@ var LLM = {
 	groq: {
 		url: "https://api.groq.com/openai/v1/chat/completions",
 		list: "https://api.groq.com/openai/v1/models",
-		prefer: [
-			"llama-3.3-70b-versatile",
-			"openai/gpt-oss-120b",
-			"openai/gpt-oss-20b",
-			"meta-llama/llama-4-maverick-17b-128e-instruct",
-			"llama-3.1-8b-instant"
-		]
+		prefer: ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]
 	},
 	openai: {
 		url: "https://api.openai.com/v1/chat/completions",
@@ -1235,22 +1293,37 @@ function polishProvider() {
 		"gemini"
 	].find(has) || null;
 }
-async function polishModel(pid, key) {
-	const L = LLM[pid];
-	if (L.fixed) return L.fixed;
-	const cached = (Settings.d.llm || {})[pid];
-	if (cached) return cached;
-	let model = L.prefer[0];
+var LLMRun = {
+	ids: {},
+	pause: {}
+};
+async function llmIds(pid, key) {
+	if (LLMRun.ids[pid]) return LLMRun.ids[pid];
 	try {
-		const r = await fetch(L.list, { headers: { Authorization: `Bearer ${key}` } });
-		if (r.ok) {
-			const ids = ((await r.json()).data || []).map((m) => m.id);
-			model = L.prefer.find((p) => ids.includes(p)) || ids.find((id) => !/whisper|tts|guard|audio|transcribe|embed|moderation|image|vision|realtime|search|orpheus|playai|compound|ocr/i.test(id)) || model;
-		}
+		const r = await fetch(LLM[pid].list, { headers: { Authorization: `Bearer ${key}` } });
+		if (r.ok) return LLMRun.ids[pid] = ((await r.json()).data || []).map((m) => m.id);
 	} catch (e) {}
-	Settings.d.llm = Object.assign({}, Settings.d.llm, { [pid]: model });
-	Settings.save();
+	return null;
+}
+async function polishModel(pid, key, essayes = /* @__PURE__ */ new Set()) {
+	const L = LLM[pid];
+	if (L.fixed) return essayes.has(L.fixed) ? null : L.fixed;
+	const libre = (m) => !!m && !essayes.has(m) && !(LLMRun.pause[m] > Date.now());
+	const retenu = (Settings.d.llm || {})[pid];
+	if (libre(retenu)) return retenu;
+	const model = modelesAEssayer(L.prefer, await llmIds(pid, key), retenu).find(libre) || null;
+	if (model && !retenu) {
+		Settings.d.llm = Object.assign({}, Settings.d.llm, { [pid]: model });
+		Settings.save();
+	}
 	return model;
+}
+function llmRefused(pid, model, r) {
+	if ((r.status === 404 || r.status === 400) && (Settings.d.llm || {})[pid] === model) {
+		delete Settings.d.llm[pid];
+		Settings.save();
+	}
+	if (r.status === 429) LLMRun.pause[model] = Date.now() + dureePause(r.headers.get("retry-after"));
 }
 var PASTE_LANGS = {
 	fr: ["Français", "français"],
@@ -1286,11 +1359,12 @@ function llmPrompt({ clean = true, lang = "", tone = "" } = {}) {
 async function polishText(text, opts) {
 	const pid = polishProvider();
 	if (!pid) throw userError("no-llm", "Le texte propre a besoin d’une clé.", "Ajoute une clé Groq (gratuite) dans Réglages.");
-	const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim(), model = await polishModel(pid, key);
+	const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim();
+	const system = opts && (opts.lang || opts.tone) ? llmPrompt(opts) : POLISH_PROMPT;
 	const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 3e4);
 	let res;
 	try {
-		res = await fetch(LLM[pid].url, {
+		({reponse: res} = await avecSecours((essayes) => polishModel(pid, key, essayes), (model) => fetch(LLM[pid].url, {
 			method: "POST",
 			signal: ctrl.signal,
 			headers: {
@@ -1300,26 +1374,22 @@ async function polishText(text, opts) {
 			body: JSON.stringify({
 				model,
 				temperature: .2,
+				...extrasDuModele(pid, model),
 				messages: [{
 					role: "system",
-					content: opts && (opts.lang || opts.tone) ? llmPrompt(opts) : POLISH_PROMPT
+					content: system
 				}, {
 					role: "user",
 					content: `<dictee>\n${text}\n</dictee>`
 				}]
 			})
-		});
+		}), (model, r) => llmRefused(pid, model, r)));
 	} catch (e) {
 		throw userError("network", `Impossible de joindre ${P.name} pour nettoyer le texte.`, "Ton texte d’origine est gardé.");
 	} finally {
 		clearTimeout(timer);
 	}
-	if (res.status === 404 || res.status === 400) {
-		if (Settings.d.llm) {
-			delete Settings.d.llm[pid];
-			Settings.save();
-		}
-	}
+	if (!res) throw userError("rate", `Limite atteinte chez ${P.name}.`, "Ton texte d’origine est gardé. Réessaie dans quelques minutes.");
 	if (!res.ok) throw await httpError(res, P);
 	const j = await res.json().catch(() => null);
 	let out = String(j?.choices?.[0]?.message?.content || "");
@@ -1512,12 +1582,12 @@ async function rewriteText(text, order) {
 	const pid = polishProvider();
 	if (!pid) throw userError("no-llm", "La réécriture a besoin d’une clé.", "Ajoute une clé Groq (gratuite) dans Réglages.");
 	if (text.length > REWRITE_MAX) throw userError("too-long", "Sélection trop longue pour la réécrire.", "Sélectionne un passage plus court.");
-	const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim(), model = await polishModel(pid, key);
+	const P = PROVIDERS[pid], key = Settings.d.keys[pid].trim();
 	const bare = (s) => String(s).replace(/<\/?(texte|consigne)>/gi, "");
 	const ctrl = new AbortController(), timer = setTimeout(() => ctrl.abort(), 45e3);
 	let res;
 	try {
-		res = await fetch(LLM[pid].url, {
+		({reponse: res} = await avecSecours((essayes) => polishModel(pid, key, essayes), (model) => fetch(LLM[pid].url, {
 			method: "POST",
 			signal: ctrl.signal,
 			headers: {
@@ -1527,6 +1597,7 @@ async function rewriteText(text, order) {
 			body: JSON.stringify({
 				model,
 				temperature: .3,
+				...extrasDuModele(pid, model),
 				messages: [{
 					role: "system",
 					content: REWRITE_PROMPT
@@ -1535,18 +1606,13 @@ async function rewriteText(text, order) {
 					content: `<consigne>${bare(order)}</consigne>\n<texte>\n${bare(text.trim())}\n</texte>`
 				}]
 			})
-		});
+		}), (model, r) => llmRefused(pid, model, r)));
 	} catch (e) {
 		throw userError("network", `Impossible de joindre ${P.name} pour réécrire le texte.`, "Ton texte n’a pas changé.");
 	} finally {
 		clearTimeout(timer);
 	}
-	if (res.status === 404 || res.status === 400) {
-		if (Settings.d.llm) {
-			delete Settings.d.llm[pid];
-			Settings.save();
-		}
-	}
+	if (!res) throw userError("rate", `Limite atteinte chez ${P.name}.`, "Ton texte n’a pas changé. Réessaie dans quelques minutes.");
 	if (!res.ok) throw await httpError(res, P);
 	const j = await res.json().catch(() => null);
 	let out = bare(String(j?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "")).trim();
