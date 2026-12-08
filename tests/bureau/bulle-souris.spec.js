@@ -57,9 +57,13 @@ test('la pastille reçoit les clics seulement quand le curseur est dessus, et ri
     const p = global.verbeSouris.etat().pill;
     return { x: b.x + p.x + p.w / 2, y: b.y + p.y + p.h / 2, haut: b.y + 2 };
   });
-  // la pastille est bien là où la page la dessine
-  const vraie = await bulle().evaluate(() => { const r = document.querySelector('#island .isl').getBoundingClientRect(); return { w: Math.round(r.width), h: Math.round(r.height) }; });
-  expect(Math.abs((await souris()).pill.w - vraie.w)).toBeLessThanOrEqual(2);
+  // la pastille est bien là où la page la dessine (une fois sa taille posée : elle peut encore changer juste après
+  // le choix de la forme, et la page renvoie alors sa taille ; mesurer trop tôt donnait un faux échec, 8 déc. 2026)
+  const ecart = async () => {
+    const vraie = await bulle().evaluate(() => Math.round(document.querySelector('#island .isl').getBoundingClientRect().width));
+    return Math.abs((await souris()).pill.w - vraie);
+  };
+  await expect.poll(ecart, { timeout: 3000 }).toBeLessThanOrEqual(2);
 
   const viser = pt => app.evaluate((_e, p) => { global.verbeCurseur = () => p; global.verbeSouris.tick(); return global.verbeSouris.etat().mouseIn; }, pt);
   expect(await viser({ x: centre.x, y: centre.y }), 'curseur sur la pastille').toBe(true);
