@@ -22,6 +22,8 @@
     --nv-voile: rgba(0, 0, 0, .58);
   }
 }
+/* Les surfaces de Verbe sont en verre (translucides) : sous la fenêtre et le tiroir, un fond plein, sinon la page transparaît. */
+dialog.nv { background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--bg); }
 /* le « ? » au bout de l'en-tête, après le menu (sur téléphone, le menu passe en bas et le logo au centre : le « ? » reste en haut à droite) */
 .coin-aide { flex: none; }
 @media (max-width: 720px) { .topbar-in { position: relative; } .coin-aide { position: absolute; right: 0; top: 50%; transform: translateY(-50%); } }

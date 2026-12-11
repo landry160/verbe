@@ -14,6 +14,8 @@ export interface ImageNouveaute {
   clair: string;
   sombre?: string;
   alt: string;
+  /** Où se trouve la nouveauté sur l'image, en % de sa largeur (x) et de sa hauteur (y) : un cercle cuivre la montre. */
+  repere?: { x: number; y: number; etiquette?: string };
 }
 
 /** Une page de la fenêtre : une seule nouveauté, montrée en grand. */
@@ -21,6 +23,8 @@ export interface PageNouveaute {
   genre: GenrePage;
   titre: string;
   texte: string;
+  /** Une ligne pour sa carte sur la page « En bref » (sinon la première phrase du texte). */
+  resume?: string;
   points?: string[];
   pourToi?: string;
   image?: ImageNouveaute;

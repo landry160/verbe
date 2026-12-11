@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-25bC9W9Mf+QNSUalUIJqfiIAZh/TEo+AM/a48xZe3RI='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-2hHWlLULSxGQC2+wqBC3dCkRpW39pOOUntwifx6dVPI='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -830,6 +830,20 @@ var TEXTES = {
 	versionPied: (version) => `Version ${version}`,
 	toutesVersions: "Toutes les versions",
 	puceVersion: (version) => `Version ${version}`,
+	enBrefTitre: (nom, version) => ["Ce qui change dans ", `${nom} ${version}`],
+	enBrefSous: (n) => `${[
+		"",
+		"Une",
+		"Deux",
+		"Trois",
+		"Quatre",
+		"Cinq",
+		"Six"
+	][n] ?? n} nouveautés. Une minute pour les voir.`,
+	enBref: "En bref",
+	commencer: "Commencer",
+	voir: "Voir",
+	voirEtiquette: (titre) => `Voir la nouveauté : ${titre}`,
 	fermer: "Fermer",
 	retourNouveautes: "Retour aux nouveautés",
 	agrandir: "Agrandir",
@@ -1127,6 +1141,17 @@ function dialogue(classe, etiquette) {
 }
 // src/lib/nouveautes/fenetre.ts
 var norme = (s) => s.trim().toUpperCase();
+var ICONE_GENRE = {
+	nouveau: "etincelles",
+	ameliore: "idee",
+	corrige: "cle"
+};
+var iconeGenre = (g) => ICONE_GENRE[g] ?? "etincelles";
+/** La ligne d'une carte « En bref » : son résumé, sinon la première phrase de son texte. */
+var ligneCarte = (p) => {
+	const l = (p.resume ?? p.texte.split(/(?<=[.!?])\s/)[0] ?? "").trim();
+	return l.length > 96 ? `${l.slice(0, 95).trimEnd()}…` : l;
+};
 function ouvrirFenetre(ctx, o) {
 	const t = ctx.t;
 	const c = o.contenu;
@@ -1136,7 +1161,9 @@ function ouvrirFenetre(ctx, o) {
 		attrs: { "aria-live": "polite" }
 	});
 	const aAussi = !!c && (c.aussi.length > 0 || c.manquees.length > 0);
-	const nbPages = c ? c.pages.length + (aAussi ? 1 : 0) : 0;
+	const enBref = !!c && c.pages.length >= 2 ? 1 : 0;
+	const sansImages = !!c && c.pages.every((p) => !p.image);
+	const nbPages = c ? enBref + c.pages.length + (aAussi ? 1 : 0) : 0;
 	let vue = c && nbPages ? o.vue ?? "pages" : "historique";
 	let index = 0;
 	let apres = null;
@@ -1167,7 +1194,10 @@ function ouvrirFenetre(ctx, o) {
 		}, icone("retour")) : null, c ? el("span", { classe: "nv-puce" }, icone("etincelles"), t.puceVersion(versionCourte(c.version.version))) : null, el("h2", {
 			attrs: { id: "nv-f-titre" },
 			texte: titre
-		}), el("div", { classe: "nv-droite" }, vue === "pages" ? el("button", {
+		}), c && vue === "pages" ? el("span", {
+			classe: "nv-tete-date nv-large",
+			texte: dateLisible(c.version.date)
+		}) : null, el("div", { classe: "nv-droite" }, vue === "pages" ? el("button", {
 			classe: "nv-lien nv-large",
 			attrs: {
 				type: "button",
@@ -1183,6 +1213,28 @@ function ouvrirFenetre(ctx, o) {
 			on: { click: () => fermer() }
 		}, icone("x"))));
 	}
+	/** Le cercle cuivre qui montre où se trouve la nouveauté sur l'image (en % de l'image). */
+	function repere(img) {
+		const rp = img.repere;
+		if (!rp || !Number.isFinite(rp.x) || !Number.isFinite(rp.y)) return [];
+		const x = Math.max(0, Math.min(100, rp.x));
+		const y = Math.max(0, Math.min(100, rp.y));
+		const borne = (v) => `clamp(var(--nv-repere-r, 28px), ${v}%, calc(100% - var(--nv-repere-r, 28px)))`;
+		const placer = (e) => {
+			e.style.left = borne(x);
+			e.style.top = borne(y);
+			return e;
+		};
+		const rond = placer(el("span", {
+			classe: "nv-repere",
+			attrs: { "aria-hidden": "true" }
+		}));
+		if (!rp.etiquette) return [rond];
+		return [rond, placer(el("span", {
+			classe: `nv-repere-etiquette${x > 66 ? " nv-a-gauche" : ""}`,
+			texte: rp.etiquette
+		}))];
+	}
 	function corpsPage(p) {
 		let figure = null;
 		if (p.image) {
@@ -1193,7 +1245,13 @@ function ouvrirFenetre(ctx, o) {
 				alt,
 				decoding: "async"
 			} });
-			figure = el("figure", { classe: "nv-capture" }, img, el("button", {
+			const cadre = el("div", { classe: "nv-capture" }, img, ...repere(p.image));
+			const proportions = () => {
+				if (img.naturalWidth && img.naturalHeight) cadre.style.setProperty("--nv-ratio", String(img.naturalWidth / img.naturalHeight));
+			};
+			if (img.complete) proportions();
+			else img.addEventListener("load", proportions, { once: true });
+			figure = el("figure", { classe: "nv-scene" }, cadre, el("button", {
 				classe: "nv-agrandir",
 				attrs: {
 					type: "button",
@@ -1202,7 +1260,10 @@ function ouvrirFenetre(ctx, o) {
 				on: { click: () => loupe(src, alt) }
 			}, icone("agrandir"), t.agrandir));
 			img.addEventListener("error", () => figure?.replaceChildren(el("div", { classe: "nv-image-absente" }, icone("image"), t.imageAbsente)), { once: true });
-		}
+		} else if (!sansImages) figure = el("div", {
+			classe: "nv-scene nv-scene-icone",
+			attrs: { "aria-hidden": "true" }
+		}, el("span", { classe: "nv-grande-icone" }, icone(iconeGenre(p.genre))));
 		const actions = [p.montreMoi && o.surMontreMoi ? el("button", {
 			classe: "nv-btn nv-btn-2",
 			attrs: {
@@ -1218,17 +1279,58 @@ function ouvrirFenetre(ctx, o) {
 			},
 			on: { click: () => fermer(() => o.surEssayer?.(p.essayer ?? "")) }
 		}, t.essayer, icone("droite")) : null].filter(Boolean);
-		const texte = el("div", { classe: "nv-texte" }, el("p", { classe: "nv-etape" }, el("span", {
+		const points = (p.points ?? []).slice(0, 3);
+		const tuiles = !figure;
+		const texte = el("div", { classe: "nv-texte" }, tuiles ? el("span", {
+			classe: "nv-texte-icone",
+			attrs: { "aria-hidden": "true" }
+		}, icone(iconeGenre(p.genre))) : null, el("p", { classe: "nv-etape" }, el("span", {
+			classe: "nv-point",
+			attrs: { "aria-hidden": "true" }
+		}), el("span", {
 			classe: "nv-type",
 			texte: t.genres[p.genre] ?? t.genres.nouveau
-		}), el("span", {
-			attrs: { "aria-hidden": "true" },
-			texte: "·"
-		}), el("span", { texte: dateLisible(c?.version.date ?? "") })), el("h3", { texte: p.titre }), el("p", {
+		})), el("h3", { texte: p.titre }), el("p", {
 			classe: "nv-desc",
 			texte: p.texte
-		}), p.points?.length ? el("ul", { classe: "nv-points" }, ...p.points.slice(0, 3).map((x) => el("li", {}, icone("coche"), el("span", { texte: x })))) : null, p.pourToi ? el("p", { classe: "nv-pourtoi" }, el("b", { texte: t.pourToi }), ` ${p.pourToi}`) : null, actions.length ? el("div", { classe: "nv-actions" }, ...actions) : null);
+		}), points.length ? el("ul", { classe: `nv-points${tuiles ? " nv-tuiles" : ""}${tuiles && points.length === 2 ? " nv-deux" : ""}` }, ...points.map((x) => el("li", {}, el("span", { classe: "nv-pastille" }, icone("coche")), el("span", { texte: x })))) : null, p.pourToi ? el("p", { classe: "nv-pourtoi" }, el("b", { texte: t.pourToi }), ` ${p.pourToi}`) : null, actions.length ? el("div", { classe: "nv-actions" }, ...actions) : null);
 		return el("div", { classe: `nv-corps${figure ? "" : " nv-sans-image"}` }, figure, texte);
+	}
+	function corpsEnBref() {
+		if (!c) return el("div");
+		const [avant, enCouleur] = t.enBrefTitre(ctx.nom, versionCourte(c.version.version));
+		const carte = (p, i) => {
+			let vignette;
+			if (p.image) {
+				const img = el("img", { attrs: {
+					src: urlImage(p.image),
+					alt: "",
+					decoding: "async"
+				} });
+				if (p.image.repere) img.style.objectPosition = `${p.image.repere.x}% ${p.image.repere.y}%`;
+				vignette = el("span", { classe: "nv-vignette" }, img);
+				img.addEventListener("error", () => vignette.replaceChildren(el("span", { classe: "nv-vignette-icone" }, icone(iconeGenre(p.genre)))), { once: true });
+			} else vignette = el("span", { classe: "nv-vignette nv-vignette-sans" }, el("span", { classe: "nv-vignette-icone" }, icone(iconeGenre(p.genre))));
+			return el("button", {
+				classe: "nv-carte",
+				attrs: {
+					type: "button",
+					"aria-label": t.voirEtiquette(p.titre),
+					"data-nv-role": `carte-${i}`
+				},
+				on: { click: () => montrer("pages", enBref + i) }
+			}, vignette, el("span", { classe: "nv-carte-bas" }, el("span", { classe: "nv-carte-type" }, icone(iconeGenre(p.genre)), t.genres[p.genre] ?? t.genres.nouveau), el("span", {
+				classe: "nv-carte-titre",
+				texte: p.titre
+			}), el("span", {
+				classe: "nv-carte-ligne",
+				texte: ligneCarte(p)
+			}), el("span", { classe: "nv-carte-voir" }, t.voir, icone("droite"))));
+		};
+		return el("div", { classe: "nv-enbref" }, el("div", {}, el("h3", { classe: "nv-enbref-titre" }, avant, el("em", { texte: enCouleur })), el("p", {
+			classe: "nv-enbref-sous",
+			texte: t.enBrefSous(c.pages.length)
+		})), el("div", { classe: "nv-cartes" }, ...c.pages.map(carte)));
 	}
 	function ligneAussi(a) {
 		const genre = a.genre ?? "corrige";
@@ -1292,7 +1394,7 @@ function ouvrirFenetre(ctx, o) {
 			attrs: { "aria-hidden": "true" }
 		}, ...Array.from({ length: nbPages }, (_, i) => el("i", { classe: i === index ? "nv-on" : i < index ? "nv-fait" : "" }))) : null, plusieurs ? el("span", {
 			classe: "nv-compteur",
-			texte: t.compteur(index + 1, nbPages)
+			texte: compteur()
 		}) : null, plusieurs ? el("span", { classe: "nv-clavier nv-large" }, el("kbd", { texte: "←" }), el("kbd", { texte: "→" }), ` ${t.clavierTourner} · `, el("kbd", { texte: "Échap" }), ` ${t.clavierFermer}`) : null, el("div", { classe: "nv-droite" }, index > 0 ? el("button", {
 			classe: "nv-btn nv-btn-2 nv-large",
 			attrs: {
@@ -1307,15 +1409,21 @@ function ouvrirFenetre(ctx, o) {
 				"data-nv-role": "suivant"
 			},
 			on: { click: () => dernier ? fermer() : tourner(1) }
-		}, dernier ? t.termine : t.suivant, dernier ? null : icone("droite"))));
+		}, dernier ? t.termine : enBref && index === 0 ? t.commencer : t.suivant, dernier ? null : icone("droite"))));
+	}
+	function compteur() {
+		return enBref && index === 0 ? t.enBref : t.compteur(index + 1 - enBref, nbPages - enBref);
 	}
 	function rendre(role) {
 		const histo = vue === "historique";
 		d.classList.toggle("nv-vue-histo", histo);
-		const page = c && !histo && index < c.pages.length ? c.pages[index] : null;
-		const corps = histo ? corpsHistorique() : page ? corpsPage(page) : corpsAussi();
+		d.classList.toggle("nv-compacte", !histo && sansImages);
+		const ouverture = !histo && enBref === 1 && index === 0;
+		const iPage = index - enBref;
+		const page = c && !histo && !ouverture && iPage < c.pages.length ? c.pages[iPage] : null;
+		const corps = histo ? corpsHistorique() : ouverture ? corpsEnBref() : page ? corpsPage(page) : corpsAussi();
 		d.replaceChildren(tete(histo ? t.toutesVersions : t.nouveautes), corps, histo ? "" : pied(), annonce);
-		annonce.textContent = histo ? t.toutesVersions : `${t.compteur(index + 1, nbPages)} : ${page ? page.titre : t.etAussi}`;
+		annonce.textContent = histo ? t.toutesVersions : `${compteur()} : ${ouverture ? t.enBref : page ? page.titre : t.etAussi}`;
 		if (!mouvementReduit()) corps.classList.add("nv-entre");
 		focaliser(role);
 	}
@@ -2626,6 +2734,18 @@ var nouveautes_default = {
 	app: "verbe",
 	versions: [
 		{
+			"version": "0.7.1",
+			"date": "2026-12-11",
+			"resume": "Une fenêtre des nouveautés plus claire",
+			"aussi": [{
+				"genre": "corrige",
+				"texte": "La fenêtre des nouveautés est plus claire : l’image en entier et un repère sur ce qui change."
+			}, {
+				"genre": "corrige",
+				"texte": "Le « ? » répond dès l’ouverture de Verbe."
+			}]
+		},
+		{
 			"version": "0.7.0",
 			"date": "2026-12-11",
 			"resume": "Un « ? » pour les nouveautés et le tour de Verbe",
@@ -2635,7 +2755,16 @@ var nouveautes_default = {
 				"texte": "Il rouvre ces nouveautés, garde l’historique des versions et te fait faire le tour de Verbe en une minute.",
 				"points": ["Les nouveautés, une seule fois par version", "Le tour de Verbe, quand tu veux"],
 				"pourToi": "Tu sais toujours ce qui a changé, et où le trouver.",
-				"montreMoi": "verbe"
+				"montreMoi": "verbe",
+				"image": {
+					"clair": "0.7.0/aide-clair.webp",
+					"sombre": "0.7.0/aide-sombre.webp",
+					"alt": "Verbe, le menu du « ? » ouvert en haut à droite : Nouveautés, Visite guidée, Signaler un problème et Toutes les versions",
+					"repere": {
+						"x": 90.5,
+						"y": 4.6
+					}
+				}
 			}],
 			"aussi": [{
 				"genre": "nouveau",
@@ -7416,7 +7545,7 @@ function wireUpdates() {
 	$("#maj-verifier").addEventListener("click", () => Desktop.checkUpdate().then(render));
 	$("#maj-redemarrer").addEventListener("click", () => Desktop.installUpdate());
 }
-var VERSION = "0.7.0";
+var VERSION = "0.7.1";
 var DEJA_LA = (() => {
 	try {
 		return !!localStorage.getItem("verbe.reglages.v1") || !!localStorage.getItem("verbe.nouveautes");
@@ -7750,6 +7879,8 @@ main {
 @keyframes nvEntre { from { opacity: 0; transform: translateX(10px); } }
 @keyframes nvPouls { 50% { box-shadow: 0 0 0 2px var(--nv-accent), 0 0 0 11px color-mix(in srgb, var(--nv-accent) 12%, transparent); } }
 @keyframes nvRespire { 50% { opacity: .5; } }
+@keyframes nvOnde { from { box-shadow: 0 0 0 3px var(--nv-accent), 0 0 0 9px color-mix(in srgb, var(--nv-accent) 22%, transparent), 0 0 0 9px color-mix(in srgb, var(--nv-accent) 55%, transparent); }
+  to { box-shadow: 0 0 0 3px var(--nv-accent), 0 0 0 9px color-mix(in srgb, var(--nv-accent) 22%, transparent), 0 0 0 24px transparent; } }
 
 /* ---------- Boutons ---------- */
 .nv-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font-weight: 600; white-space: nowrap; transition: background var(--nv-duree), border-color var(--nv-duree), transform var(--nv-duree); }
@@ -7800,30 +7931,90 @@ dialog.nv { padding: 0; margin: auto; max-width: none; max-height: none; backgro
 dialog.nv::backdrop { background: var(--nv-voile, rgba(28, 18, 12, .42)); animation: nvApparait var(--nv-duree, 200ms); }
 
 /* ---------- Fenêtre des nouveautés ---------- */
-dialog.nv-fenetre { width: min(1000px, calc(100vw - 48px)); height: min(620px, calc(100dvh - 40px)); }
+dialog.nv-fenetre { width: min(1040px, calc(100vw - 48px)); height: min(640px, calc(100dvh - 32px)); }
+/* Une version sans aucune image : la fenêtre se resserre autour de son contenu. */
+dialog.nv-fenetre.nv-compacte { width: min(720px, calc(100vw - 48px)); height: fit-content; max-height: calc(100dvh - 32px); }
 dialog.nv-fenetre[open] { display: flex; flex-direction: column; animation: nvMonte 260ms var(--nv-ease); }
 .nv-tete { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 22px; border-bottom: 1px solid var(--nv-bord); flex: none; }
 .nv-tete h2 { font-size: 15px; font-weight: 600; color: var(--nv-texte-2); }
+dialog.nv-fenetre:not(.nv-vue-histo) .nv-tete { border-bottom: 0; padding: 16px 16px 0 24px; }
+dialog.nv-fenetre .nv-puce { height: 30px; padding: 0 12px 0 10px; font-size: 13.5px; }
+.nv-tete-date { font-size: 13.5px; color: var(--nv-doux); white-space: nowrap; }
 .nv-droite { margin-left: auto; display: flex; align-items: center; gap: 4px; }
-.nv-corps { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 28px; padding: 22px 26px 20px 22px; min-height: 0; flex: 1; overflow: auto; align-items: center; touch-action: pan-y; }
-.nv-corps.nv-sans-image { grid-template-columns: minmax(0, 560px); justify-content: center; }
+.nv-corps { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 32px; padding: 18px 24px 20px 18px; min-height: 0; flex: 1; overflow: auto; align-items: stretch; touch-action: pan-y; }
+.nv-corps.nv-sans-image { grid-template-columns: minmax(0, 1fr); padding: 16px 28px 24px; }
+.nv-scene { position: relative; margin: 0; min-height: 0; border-radius: var(--nv-rayon-moyen); border: 1px solid var(--nv-bord); overflow: hidden; display: grid; place-items: center; padding: 14px; container-type: size;
+  background: radial-gradient(110% 80% at 30% 10%, var(--nv-accent-doux), transparent 65%), var(--nv-surface-2); }
+.nv-scene-icone { place-items: center; }
+.nv-grande-icone { width: 120px; height: 120px; border-radius: 36px; background: var(--nv-surface); color: var(--nv-accent); display: grid; place-items: center; box-shadow: 0 18px 44px color-mix(in srgb, var(--nv-accent) 22%, transparent); }
+.nv-grande-icone .nv-i { width: 52px; height: 52px; stroke-width: 1.6; }
 .nv-entre { animation: nvEntre var(--nv-duree) var(--nv-ease); }
-.nv-capture { position: relative; border-radius: var(--nv-rayon-moyen); background: var(--nv-surface-2); border: 1px solid var(--nv-bord); aspect-ratio: 16 / 10; overflow: hidden; width: 100%; max-height: calc(100dvh - 210px); }
+/* Le cadre a les proportions de l'image (--nv-ratio, posé au chargement) : entière, aussi grande que la scène le permet. */
+.nv-capture { position: relative; width: min(100cqw, calc(100cqh * var(--nv-ratio, 1.6))); aspect-ratio: var(--nv-ratio, 1.6); border-radius: 12px; overflow: hidden; background: var(--nv-surface);
+  box-shadow: 0 18px 44px color-mix(in srgb, var(--nv-texte) 18%, transparent), 0 0 0 1px var(--nv-bord); }
 .nv-capture img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.nv-repere { --nv-repere-r: 28px; position: absolute; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; pointer-events: none;
+  box-shadow: 0 0 0 3px var(--nv-accent), 0 0 0 9px color-mix(in srgb, var(--nv-accent) 22%, transparent); animation: nvOnde 1.8s var(--nv-ease) infinite; }
+.nv-repere-etiquette { position: absolute; transform: translate(38px, -50%); background: var(--nv-accent); color: var(--nv-sur-accent); font-size: 12.5px; font-weight: 650; padding: 5px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--nv-texte) 25%, transparent); }
+.nv-repere-etiquette.nv-a-gauche { transform: translate(calc(-100% - 38px), -50%); }
 .nv-image-absente { height: 100%; display: grid; place-content: center; justify-items: center; gap: 8px; color: var(--nv-doux); font-size: 13px; }
-.nv-agrandir { position: absolute; right: 10px; bottom: 10px; height: 32px; padding: 0 10px; border-radius: 999px; background: var(--nv-surface); border: 1px solid var(--nv-bord); display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--nv-texte-2); box-shadow: 0 4px 14px color-mix(in srgb, var(--nv-texte) 10%, transparent); }
+.nv-agrandir { position: absolute; right: 24px; bottom: 24px; height: 32px; padding: 0 10px; border-radius: 999px; background: var(--nv-surface); border: 1px solid var(--nv-bord); display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--nv-texte-2); box-shadow: 0 4px 14px color-mix(in srgb, var(--nv-texte) 10%, transparent); }
 .nv-agrandir .nv-i { width: 14px; height: 14px; }
-.nv-texte { display: flex; flex-direction: column; min-height: 0; }
-.nv-etape { font-size: 12.5px; font-weight: 600; color: var(--nv-doux); display: flex; align-items: center; gap: 6px; }
+.nv-texte { display: flex; flex-direction: column; justify-content: center; min-height: 0; padding-right: 8px; }
+.nv-texte-icone { width: 56px; height: 56px; border-radius: 18px; background: var(--nv-accent-doux); color: var(--nv-accent); display: grid; place-items: center; margin-bottom: 14px; }
+.nv-texte-icone .nv-i { width: 28px; height: 28px; }
+.nv-etape { font-size: 13.5px; font-weight: 650; color: var(--nv-doux); display: flex; align-items: center; gap: 8px; }
+.nv-point { width: 6px; height: 6px; border-radius: 50%; background: var(--nv-accent); }
 .nv-type { color: var(--nv-accent-texte); }
-.nv-texte h3 { font-size: 24px; line-height: 1.2; letter-spacing: -.02em; font-weight: 700; margin-top: 8px; text-wrap: balance; }
-.nv-desc { font-size: 15px; color: var(--nv-texte-2); margin-top: 10px; line-height: 1.5; }
-.nv-points { margin-top: 14px; display: grid; gap: 8px; }
-.nv-points li { display: flex; gap: 10px; align-items: flex-start; color: var(--nv-texte-2); }
-.nv-points .nv-i { margin-top: 1px; color: var(--nv-accent); }
-.nv-pourtoi { margin-top: 16px; padding: 10px 12px; border-radius: var(--nv-rayon-moyen); background: var(--nv-surface-2); font-size: 13.5px; color: var(--nv-texte-2); }
+.nv-texte h3 { font-size: 32px; line-height: 1.12; letter-spacing: -.025em; font-weight: 750; margin-top: 10px; text-wrap: balance; }
+.nv-desc { font-size: 16.5px; color: var(--nv-texte-2); margin-top: 12px; line-height: 1.5; }
+.nv-points { margin-top: 18px; display: grid; gap: 10px; }
+.nv-points li { display: flex; gap: 10px; align-items: flex-start; color: var(--nv-texte); font-size: 15.5px; line-height: 1.4; }
+.nv-pastille { width: 22px; height: 22px; border-radius: 50%; background: var(--nv-accent-doux); color: var(--nv-accent); display: grid; place-items: center; flex: none; margin-top: -1px; }
+.nv-pastille .nv-i { width: 13px; height: 13px; stroke-width: 3; }
+.nv-points.nv-tuiles li { padding: 14px; border-radius: var(--nv-rayon-moyen); background: var(--nv-surface-2); border: 1px solid var(--nv-bord); }
+.nv-points.nv-tuiles.nv-deux { grid-template-columns: 1fr 1fr; }
+.nv-pourtoi { margin-top: 20px; padding: 12px 14px 12px 16px; border-left: 3px solid var(--nv-accent); border-radius: 4px var(--nv-rayon-moyen) var(--nv-rayon-moyen) 4px; background: var(--nv-surface-2); font-size: 15px; color: var(--nv-texte-2); }
 .nv-pourtoi b { color: var(--nv-texte); }
-.nv-actions { display: flex; gap: 6px; margin-top: 18px; align-items: center; flex-wrap: wrap; }
+.nv-actions { display: flex; gap: 6px; margin-top: 22px; align-items: center; flex-wrap: wrap; }
+.nv-actions .nv-btn { height: 44px; }
+
+/* Page « En bref » : une carte par nouveauté */
+.nv-enbref { flex: 1; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 20px; padding: 18px 24px 22px; overflow: auto; }
+.nv-enbref-titre { font-size: 36px; line-height: 1.08; letter-spacing: -.03em; font-weight: 750; text-wrap: balance; }
+.nv-enbref-titre em { font-style: normal; color: var(--nv-accent); }
+.nv-enbref-sous { margin-top: 8px; font-size: 16px; color: var(--nv-texte-2); }
+.nv-cartes { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 16px; min-height: 0; }
+.nv-carte { display: grid; grid-template-rows: minmax(110px, 1fr) auto; text-align: left; border-radius: var(--nv-rayon-moyen); border: 1px solid var(--nv-bord); background: var(--nv-surface-2); overflow: hidden; min-height: 0; color: var(--nv-texte);
+  transition: transform var(--nv-duree) var(--nv-ease), box-shadow var(--nv-duree) var(--nv-ease), border-color var(--nv-duree); }
+.nv-carte:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--nv-accent) 45%, var(--nv-bord)); box-shadow: 0 12px 30px color-mix(in srgb, var(--nv-texte) 12%, transparent); }
+.nv-vignette { display: flex; min-height: 0; padding: 14px 14px 0; overflow: hidden; background: radial-gradient(120% 90% at 50% 0%, var(--nv-accent-doux), transparent 70%); }
+.nv-vignette img { width: 100%; height: 100%; min-height: 0; object-fit: cover; object-position: top center; border-radius: 10px 10px 0 0; box-shadow: 0 10px 30px color-mix(in srgb, var(--nv-texte) 14%, transparent), 0 0 0 1px var(--nv-bord); }
+.nv-vignette.nv-vignette-sans { padding: 14px; align-items: center; justify-content: center; }
+.nv-vignette-icone { width: 76px; height: 76px; margin: auto; border-radius: 24px; background: var(--nv-surface); color: var(--nv-accent); display: grid; place-items: center; box-shadow: 0 12px 30px color-mix(in srgb, var(--nv-accent) 20%, transparent); }
+.nv-vignette-icone .nv-i { width: 34px; height: 34px; }
+.nv-carte-bas { display: grid; gap: 4px; padding: 14px 16px 16px; background: var(--nv-surface); border-top: 1px solid var(--nv-bord); }
+.nv-carte-type { display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 650; color: var(--nv-accent-texte); }
+.nv-carte-type .nv-i { width: 15px; height: 15px; }
+.nv-carte-titre { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+.nv-carte-ligne { font-size: 14px; color: var(--nv-texte-2); line-height: 1.4; }
+.nv-carte-voir { margin-top: 6px; display: inline-flex; align-items: center; gap: 4px; font-size: 14px; font-weight: 600; color: var(--nv-accent-texte); }
+.nv-carte-voir .nv-i { width: 16px; height: 16px; }
+.nv-compacte .nv-cartes { grid-auto-rows: max-content; }
+.nv-compacte .nv-carte { grid-template-rows: 120px auto; }
+
+/* Écrans peu hauts (portable à 125 % ou 150 %) */
+@media (max-height: 720px) {
+  .nv-enbref-titre { font-size: 31px; }
+  .nv-enbref { gap: 16px; padding-top: 12px; }
+  .nv-texte h3 { font-size: 28px; }
+  .nv-desc { font-size: 15.5px; }
+  .nv-points { margin-top: 14px; gap: 8px; }
+  .nv-pourtoi { margin-top: 14px; }
+  .nv-actions { margin-top: 16px; }
+  .nv-corps { gap: 26px; }
+}
 .nv-pied { display: flex; align-items: center; gap: 16px; padding: 14px 18px 14px 22px; border-top: 1px solid var(--nv-bord); flex: none; }
 .nv-progres { display: flex; gap: 6px; }
 .nv-progres i { width: 28px; height: 5px; border-radius: 9px; background: var(--nv-bord); transition: background var(--nv-duree); }
@@ -7980,10 +8171,22 @@ details[open] > summary .nv-chevron { transform: rotate(90deg); }
 /* ---------- Téléphone : mêmes pièces, pensées pour le pouce ---------- */
 @media (max-width: 639px) {
   .nv-large { display: none !important; }
-  dialog.nv-fenetre { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
-  .nv-tete { padding: 10px 8px 10px 16px; }
-  .nv-corps { grid-template-columns: 1fr; gap: 16px; padding: 16px; align-content: start; align-items: start; }
-  .nv-texte h3 { font-size: 21px; }
+  dialog.nv-fenetre, dialog.nv-fenetre.nv-compacte { width: 100vw; height: 100dvh; max-height: none; border-radius: 0; border: 0; }
+  .nv-tete, dialog.nv-fenetre:not(.nv-vue-histo) .nv-tete { padding: 10px 8px 10px 16px; }
+  .nv-corps, .nv-corps.nv-sans-image { grid-template-columns: 1fr; gap: 18px; padding: 12px 16px 16px; align-content: start; align-items: start; }
+  .nv-scene { container-type: normal; padding: 10px; }
+  .nv-scene-icone { min-height: 180px; }
+  .nv-capture { width: 100%; }
+  .nv-repere { --nv-repere-r: 20px; width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+  .nv-repere-etiquette { transform: translate(28px, -50%); font-size: 12px; }
+  .nv-repere-etiquette.nv-a-gauche { transform: translate(calc(-100% - 28px), -50%); }
+  .nv-texte { justify-content: flex-start; padding-right: 0; }
+  .nv-texte h3 { font-size: 26px; margin-top: 6px; }
+  .nv-points.nv-tuiles.nv-deux { grid-template-columns: 1fr; }
+  .nv-enbref { padding: 12px 16px 16px; grid-template-rows: auto auto; align-content: start; }
+  .nv-enbref-titre { font-size: 29px; }
+  .nv-cartes { grid-template-columns: 1fr; grid-auto-rows: max-content; }
+  .nv-carte { grid-template-rows: 150px auto; }
   .nv-pied { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
   .nv-pied .nv-btn-1 { min-width: 140px; }
   .nv-aussi, .nv-aussi.nv-aussi-un { grid-template-columns: 1fr; padding: 16px; align-content: start; }
@@ -8035,6 +8238,8 @@ details[open] > summary .nv-chevron { transform: rotate(90deg); }
     --nv-voile: rgba(0, 0, 0, .58);
   }
 }
+/* Les surfaces de Verbe sont en verre (translucides) : sous la fenêtre et le tiroir, un fond plein, sinon la page transparaît. */
+dialog.nv { background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--bg); }
 /* le « ? » au bout de l'en-tête, après le menu (sur téléphone, le menu passe en bas et le logo au centre : le « ? » reste en haut à droite) */
 .coin-aide { flex: none; }
 @media (max-width: 720px) { .topbar-in { position: relative; } .coin-aide { position: absolute; right: 0; top: 50%; transform: translateY(-50%); } }

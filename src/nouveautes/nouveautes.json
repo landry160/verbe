@@ -2,6 +2,15 @@
   "app": "verbe",
   "versions": [
     {
+      "version": "0.7.1",
+      "date": "2026-12-11",
+      "resume": "Une fenêtre des nouveautés plus claire",
+      "aussi": [
+        { "genre": "corrige", "texte": "La fenêtre des nouveautés est plus claire : l’image en entier et un repère sur ce qui change." },
+        { "genre": "corrige", "texte": "Le « ? » répond dès l’ouverture de Verbe." }
+      ]
+    },
+    {
       "version": "0.7.0",
       "date": "2026-12-11",
       "resume": "Un « ? » pour les nouveautés et le tour de Verbe",
@@ -12,7 +21,13 @@
           "texte": "Il rouvre ces nouveautés, garde l’historique des versions et te fait faire le tour de Verbe en une minute.",
           "points": ["Les nouveautés, une seule fois par version", "Le tour de Verbe, quand tu veux"],
           "pourToi": "Tu sais toujours ce qui a changé, et où le trouver.",
-          "montreMoi": "verbe"
+          "montreMoi": "verbe",
+          "image": {
+            "clair": "0.7.0/aide-clair.webp",
+            "sombre": "0.7.0/aide-sombre.webp",
+            "alt": "Verbe, le menu du « ? » ouvert en haut à droite : Nouveautés, Visite guidée, Signaler un problème et Toutes les versions",
+            "repere": { "x": 90.5, "y": 4.6 }
+          }
         }
       ],
       "aussi": [

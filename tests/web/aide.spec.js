@@ -53,7 +53,10 @@ test('de retour après la 0.6.7 : ce que l’ancienne fenêtre avait noté est r
   await ouvrir(page, { avant: () => localStorage.setItem('verbe.nouveautes', '0.6.7') });
   const fenetre = page.locator('dialog.nv-fenetre[open]');
   await expect(fenetre).toBeVisible({ timeout: 10_000 });
-  await expect(fenetre).toContainText(FICHIER.versions[0].pages[0].titre);
+  await expect(fenetre).toContainText(FICHIER.versions.find(v => (v.pages || []).length).pages[0].titre);
+  // La capture se charge vraiment (à côté de la page, sur le site), avec son repère sur le « ? ».
+  await expect.poll(() => fenetre.locator('.nv-capture img').evaluate(i => i.complete && i.naturalWidth), { timeout: 5000 }).toBeGreaterThan(0);
+  await expect(fenetre.locator('.nv-repere')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(fenetre).toHaveCount(0);
   expect(await vu(page)).toBe(JSON.stringify(VERSION));
@@ -71,7 +74,7 @@ test('le « ? » est en haut à droite ; Réglages › Général › « Nouveaut
   expect(boite.x + boite.width, 'à droite').toBeGreaterThan(page.viewportSize().width * 0.7);
   expect(boite.y, 'en haut').toBeLessThan(80);
   await page.locator('#btn-news').click();
-  await expect(page.locator('dialog.nv-fenetre[open]')).toContainText(FICHIER.versions[0].pages[0].titre);
+  await expect(page.locator('dialog.nv-fenetre[open]')).toContainText(FICHIER.versions.find(v => (v.pages || []).length).pages[0].titre);
 });
 
 test('« Signaler un problème » part à la boîte des tickets, sans nom ; le texte des dictées est marqué pour le floutage', async ({ page }) => {

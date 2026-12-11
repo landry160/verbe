@@ -21,6 +21,13 @@ export const TEXTES = {
 
   // Fenêtre des nouveautés
   puceVersion: (version: string) => `Version ${version}`,
+  // Page « En bref » (deux nouveautés ou plus) : le titre en deux morceaux, le second en couleur.
+  enBrefTitre: (nom: string, version: string): [string, string] => ['Ce qui change dans ', `${nom} ${version}`],
+  enBrefSous: (n: number) => `${['', 'Une', 'Deux', 'Trois', 'Quatre', 'Cinq', 'Six'][n] ?? n} nouveautés. Une minute pour les voir.`,
+  enBref: 'En bref',
+  commencer: 'Commencer',
+  voir: 'Voir',
+  voirEtiquette: (titre: string) => `Voir la nouveauté : ${titre}`,
   fermer: 'Fermer',
   retourNouveautes: 'Retour aux nouveautés',
   agrandir: 'Agrandir',

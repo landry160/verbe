@@ -75,7 +75,10 @@ test('après une mise à jour (0.6.7, noté par l’ancienne fenêtre) : les nou
   await relancer('0.6.7');
   const fenetre = principale.locator('dialog.nv-fenetre[open]');
   await expect(fenetre).toBeVisible({ timeout: 10_000 });
-  await expect(fenetre).toContainText(FICHIER.versions[0].pages[0].titre);
+  await expect(fenetre).toContainText(FICHIER.versions.find(v => (v.pages || []).length).pages[0].titre);
+  // La capture se charge vraiment (à côté de la page, en file:// dans l’app Windows), avec son repère sur le « ? ».
+  await expect.poll(() => fenetre.locator('.nv-capture img').evaluate(i => i.complete && i.naturalWidth), { timeout: 5000 }).toBeGreaterThan(0);
+  await expect(fenetre.locator('.nv-repere')).toBeVisible();
   await principale.keyboard.press('Escape');
   await expect(fenetre).toHaveCount(0);
   expect(await principale.evaluate(() => localStorage.getItem('verbe.nv.vu'))).toBe(JSON.stringify(VERSION));
@@ -91,7 +94,7 @@ test('Réglages › Général › « Nouveautés » rouvre la fenêtre', async (
   await expect(principale.locator('#btn-news')).toBeVisible();
   await principale.click('#btn-news');
   const fenetre = principale.locator('dialog.nv-fenetre[open]');
-  await expect(fenetre).toContainText(FICHIER.versions[0].pages[0].titre);
+  await expect(fenetre).toContainText(FICHIER.versions.find(v => (v.pages || []).length).pages[0].titre);
   await principale.waitForTimeout(700); // fin de l'animation d'ouverture
   await principale.screenshot({ path: path.join(os.tmpdir(), 'verbe-nouveautes.png') });
   await principale.keyboard.press('Escape');
