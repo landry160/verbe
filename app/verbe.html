@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-3BDJNQY6c54gE1cO63K73SpjMSy19uixY3mfiq4nM78='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-ISnYgWFHsgCEtiKEQxnG48rECUCgJdAMuqjCirUFwe0='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -380,13 +380,2463 @@ function appCategory(exe) {
 	if (/^(idea|pycharm|webstorm|phpstorm|rider|clion|goland|rubymine|datagrip|dataspell|fleet|rustrover|aqua)(64)?\.exe$/.test(n)) return "code";
 	return "autre";
 }
-// src/lib/versions.ts
-/** négatif si a < b, 0 si égaux, positif si a > b (trois nombres au plus) */
-var cmpVer = (a, b) => {
-	const x = a.split(".").map(Number), y = b.split(".").map(Number);
-	for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+// src/lib/nouveautes/logique.ts
+function lireVersion(v) {
+	const m = /^(\d+)\.(\d+)(?:\.(\d+))?$/.exec(String(v ?? "").trim());
+	return m ? [
+		Number(m[1]),
+		Number(m[2]),
+		Number(m[3] ?? 0)
+	] : null;
+}
+/** -1, 0 ou 1. Une version illisible passe avant toutes les autres. */
+function comparerVersions(a, b) {
+	const x = lireVersion(a);
+	const y = lireVersion(b);
+	if (!x || !y) return x ? 1 : y ? -1 : 0;
+	for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (x[i] ?? 0) < (y[i] ?? 0) ? -1 : 1;
 	return 0;
+}
+/** « 1.2.0 » → « 1.2 » ; « 1.2.3 » reste « 1.2.3 ». */
+function versionCourte(v) {
+	const x = lireVersion(v);
+	if (!x) return v;
+	return x[2] === 0 ? `${x[0]}.${x[1]}` : `${x[0]}.${x[1]}.${x[2]}`;
+}
+/** Garde ce qui est lisible, du plus récent au plus ancien. Un fichier abîmé ne casse jamais l'app. */
+function normaliser(brut) {
+	if (!brut || typeof brut !== "object") return null;
+	const f = brut;
+	if (!Array.isArray(f.versions)) return null;
+	const versions = f.versions.filter((v) => !!v && typeof v === "object" && !!lireVersion(v.version) && typeof v.resume === "string").map((v) => ({
+		...v,
+		pages: Array.isArray(v.pages) ? v.pages.filter((p) => p && typeof p.titre === "string" && typeof p.texte === "string") : [],
+		aussi: Array.isArray(v.aussi) ? v.aussi.filter((a) => a && typeof a.texte === "string") : []
+	})).sort((a, b) => comparerVersions(b.version, a.version));
+	const visites = Array.isArray(f.visites) ? f.visites.filter((v) => !!v && typeof v.id === "string" && Array.isArray(v.etapes)).map((v) => ({
+		...v,
+		etapes: v.etapes.filter((e) => e && typeof e.id === "string" && typeof e.titre === "string")
+	})) : [];
+	return {
+		app: String(f.app ?? ""),
+		versions,
+		visites
+	};
+}
+var norme$1 = (t) => String(t).trim().toUpperCase();
+function aussiDe(v, mien) {
+	return (v.aussi ?? []).map((a) => ({
+		...a,
+		version: v.version,
+		aMoi: (a.tickets ?? []).find((t) => mien.has(norme$1(t))) ?? null
+	}));
+}
+/** Les versions publiées jusqu'à celle de l'app (une entrée plus récente que l'app attend sa mise en ligne). */
+function versionsJusqua(f, versionApp) {
+	return f.versions.filter((v) => comparerVersions(v.version, versionApp) <= 0);
+}
+/**
+* Ce qui a changé depuis `vu` : les pages de la plus récente version qui en a, ses petites choses,
+* mes tickets réglés dans les autres, et une ligne par autre version manquée.
+* Sans page : seulement si un correctif règle un de MES tickets ; sinon null (rien ne s'ouvre).
+*/
+function contenuDepuis(f, versionApp, vu, mesTickets) {
+	const plage = versionsJusqua(f, versionApp).filter((v) => comparerVersions(v.version, vu) > 0);
+	if (!plage.length) return null;
+	const mien = new Set(mesTickets.map(norme$1));
+	const avecPages = plage.find((v) => (v.pages ?? []).length > 0);
+	if (avecPages) {
+		const aussi = plage.flatMap((v) => aussiDe(v, mien).filter((a) => v === avecPages || a.aMoi));
+		return {
+			version: avecPages,
+			pages: avecPages.pages ?? [],
+			aussi,
+			manquees: plage.filter((v) => v !== avecPages)
+		};
+	}
+	const tout = plage.flatMap((v) => aussiDe(v, mien));
+	const derniere = plage[0];
+	if (!derniere || !tout.some((a) => a.aMoi)) return null;
+	return {
+		version: derniere,
+		pages: [],
+		aussi: tout,
+		manquees: []
+	};
+}
+/** Les nouveautés d'une version précise (première visite d'une app déjà utilisée). */
+function contenuDeVersion(f, version, mesTickets) {
+	const v = f.versions.find((x) => comparerVersions(x.version, version) === 0);
+	if (!v || !(v.pages ?? []).length) return null;
+	return {
+		version: v,
+		pages: v.pages ?? [],
+		aussi: aussiDe(v, new Set(mesTickets.map(norme$1))),
+		manquees: []
+	};
+}
+/** Ouverture à la main (menu d'aide) : comme à l'ouverture automatique, sinon la dernière version qui a des pages. */
+function contenuManuel(f, versionApp, avant, mesTickets) {
+	const depuis = avant ? contenuDepuis(f, versionApp, avant, mesTickets) : null;
+	if (depuis) return depuis;
+	const derniere = versionsJusqua(f, versionApp).find((v) => (v.pages ?? []).length > 0);
+	return derniere ? contenuDeVersion(f, derniere.version, mesTickets) : null;
+}
+function visitePrincipale(f) {
+	return f?.visites?.find((v) => v.etapes.length > 0) ?? null;
+}
+/**
+* La décision à l'ouverture de l'app.
+* - Première fois (rien en mémoire) : l'accueil s'il y a une visite, sinon rien (et la version est marquée vue).
+* - Même version, ou retour en arrière : rien.
+* - Versions manquées : la fenêtre, si une a des pages ou règle un de mes tickets ; sinon rien, et rien n'est marqué vu
+*   (les correctifs seuls s'afficheront dans « Depuis ta dernière visite » de la prochaine vraie nouveauté).
+*/
+function decider(f, versionApp, etat, premiere = "accueil") {
+	if (!lireVersion(versionApp)) return {
+		genre: "rien",
+		marquerVu: false
+	};
+	if (etat.vu === null || !lireVersion(etat.vu)) {
+		const visite = visitePrincipale(f);
+		if (etat.vu === null && premiere === "accueil" && visite) return {
+			genre: "accueil",
+			visite
+		};
+		if (etat.vu === null && premiere === "nouveautes") {
+			const contenu = contenuDeVersion(f, versionApp, etat.mesTickets);
+			if (contenu) return {
+				genre: "nouveautes",
+				contenu
+			};
+		}
+		return {
+			genre: "rien",
+			marquerVu: true
+		};
+	}
+	if (comparerVersions(etat.vu, versionApp) >= 0) return {
+		genre: "rien",
+		marquerVu: false
+	};
+	const contenu = contenuDepuis(f, versionApp, etat.vu, etat.mesTickets);
+	return contenu ? {
+		genre: "nouveautes",
+		contenu
+	} : {
+		genre: "rien",
+		marquerVu: false
+	};
+}
+/** « id » ou « id#etape ». Avec « id » seul, un ancien utilisateur ne voit que les étapes neuves depuis `avant`. */
+function trouverVisite(f, ref, avant = null) {
+	if (!f) return null;
+	const [id, etapeId] = String(ref ?? "").split("#");
+	const visite = id ? f.visites?.find((v) => v.id === id) : visitePrincipale(f);
+	if (!visite || !visite.etapes.length) return null;
+	if (etapeId) {
+		const etape = visite.etapes.find((e) => e.id === etapeId);
+		return etape ? {
+			visite,
+			etapes: [etape]
+		} : null;
+	}
+	const neuves = etapesNeuves(visite, avant);
+	return {
+		visite,
+		etapes: neuves.length ? neuves : visite.etapes
+	};
+}
+/** Les étapes apparues après la version `avant` (toutes si `avant` est inconnu). */
+function etapesNeuves(visite, avant) {
+	if (!avant || !lireVersion(avant)) return visite.etapes;
+	return visite.etapes.filter((e) => !!e.depuis && comparerVersions(e.depuis, avant) > 0);
+}
+/** « /connexion » (exact), « /public/* » (et tout ce qu'il contient) ou une RegExp. */
+function routeExclue(route, exclues = []) {
+	return exclues.some((r) => {
+		if (r instanceof RegExp) return r.test(route);
+		if (r.endsWith("/*")) {
+			const base = r.slice(0, -2);
+			return route === base || route.startsWith(base + "/");
+		}
+		return route === r;
+	});
+}
+var borne = (v, min, max) => Math.max(min, Math.min(max, v));
+/** Agrandit un rectangle de `m` pixels de chaque côté. */
+function gonfler(r, m) {
+	return {
+		left: r.left - m,
+		top: r.top - m,
+		width: r.width + 2 * m,
+		height: r.height + 2 * m
+	};
+}
+/**
+* Pose la bulle à côté de la cible, du côté demandé s'il y a la place, sinon du côté qui en a le plus.
+* Reste toujours dans l'écran ; la flèche vise le milieu de la cible.
+*/
+function placerBulle(cible, bulle, vue, cote = "auto", ecart = 16, marge = 12) {
+	const bw = bulle.width;
+	const bh = bulle.height;
+	const maxLeft = Math.max(marge, vue.width - bw - marge);
+	const maxTop = Math.max(marge, vue.height - bh - marge);
+	if (!cible) return {
+		left: borne((vue.width - bw) / 2, marge, maxLeft),
+		top: borne((vue.height - bh) / 2, marge, maxTop),
+		cote: "centre",
+		fleche: null
+	};
+	const droiteCible = cible.left + cible.width;
+	const basCible = cible.top + cible.height;
+	const place = {
+		bas: vue.height - basCible - ecart - marge - bh,
+		haut: cible.top - ecart - marge - bh,
+		droite: vue.width - droiteCible - ecart - marge - bw,
+		gauche: cible.left - ecart - marge - bw
+	};
+	const ordre = [
+		"bas",
+		"haut",
+		"droite",
+		"gauche"
+	];
+	let choix;
+	if (cote !== "auto" && place[cote] >= 0) choix = cote;
+	else choix = ordre.find((c) => place[c] >= 0) ?? (place.bas >= place.haut ? "bas" : "haut");
+	const milieuX = cible.left + cible.width / 2;
+	const milieuY = cible.top + cible.height / 2;
+	let left;
+	let top;
+	if (choix === "bas" || choix === "haut") {
+		left = borne(milieuX - bw / 2, marge, maxLeft);
+		top = choix === "bas" ? basCible + ecart : cible.top - ecart - bh;
+		top = borne(top, marge, maxTop);
+		return {
+			left,
+			top,
+			cote: choix,
+			fleche: borne(milieuX - left, 18, bw - 18)
+		};
+	}
+	top = borne(milieuY - bh / 2, marge, maxTop);
+	left = choix === "droite" ? droiteCible + ecart : cible.left - ecart - bw;
+	left = borne(left, marge, maxLeft);
+	return {
+		left,
+		top,
+		cote: choix,
+		fleche: borne(milieuY - top, 18, bh - 18)
+	};
+}
+/** Le voile de la visite : tout l'écran, troué (règle evenodd) autour de la cible, coins arrondis. */
+function cheminVoile(largeur, hauteur, trou, rayon = 12) {
+	const fond = `M0 0H${largeur}V${hauteur}H0Z`;
+	if (!trou) return fond;
+	const { left: x, top: y, width: w, height: h } = trou;
+	const k = Math.max(0, Math.min(rayon, w / 2, h / 2));
+	const n = (v) => Math.round(v * 10) / 10;
+	return `${fond}M${n(x + k)} ${n(y)}H${n(x + w - k)}A${n(k)} ${n(k)} 0 0 1 ${n(x + w)} ${n(y + k)}V${n(y + h - k)}A${n(k)} ${n(k)} 0 0 1 ${n(x + w - k)} ${n(y + h)}H${n(x + k)}A${n(k)} ${n(k)} 0 0 1 ${n(x)} ${n(y + h - k)}V${n(y + k)}A${n(k)} ${n(k)} 0 0 1 ${n(x + k)} ${n(y)}Z`;
+}
+function purgerFile(file, maintenant = Date.now()) {
+	const limite = maintenant - 6048e5;
+	return (Array.isArray(file) ? file : []).filter((e) => e && e.corps && Date.parse(e.depuis) >= limite);
+}
+/** Ajoute un message (sans sa capture : trop lourde pour l'appareil) ; le plus ancien part si la file est pleine. */
+function ajouterALaFile(file, corps, maintenant = Date.now()) {
+	const propre = purgerFile(file, maintenant);
+	propre.push({
+		corps: {
+			...corps,
+			capture: null
+		},
+		depuis: new Date(maintenant).toISOString()
+	});
+	return propre.slice(-5);
+}
+// src/lib/nouveautes/stockage.ts
+function zoneSure() {
+	try {
+		const z = globalThis.localStorage;
+		const essai = "__nv__";
+		z.setItem(essai, "1");
+		z.removeItem(essai);
+		return z;
+	} catch {
+		return null;
+	}
+}
+/** Sans localStorage (navigation privée stricte, quota plein), la mémoire tient le temps de la page. */
+function creerStockage(app, zone = zoneSure()) {
+	const memoire = /* @__PURE__ */ new Map();
+	const cle = (nom) => `${app}.nv.${nom}`;
+	const lireBrut = (k) => {
+		try {
+			return zone ? zone.getItem(k) : memoire.get(k) ?? null;
+		} catch {
+			return memoire.get(k) ?? null;
+		}
+	};
+	return {
+		lire(nom, defaut) {
+			const brut = lireBrut(cle(nom));
+			if (brut === null) return defaut;
+			try {
+				return JSON.parse(brut);
+			} catch {
+				return defaut;
+			}
+		},
+		ecrire(nom, valeur) {
+			const texte = JSON.stringify(valeur);
+			memoire.set(cle(nom), texte);
+			try {
+				zone?.setItem(cle(nom), texte);
+			} catch {}
+		},
+		retirer(nom) {
+			memoire.delete(cle(nom));
+			try {
+				zone?.removeItem(cle(nom));
+			} catch {}
+		}
+	};
+}
+// src/lib/nouveautes/contexte.ts
+/** Un mot qui ressemble à une adresse (il a un « / ») perd ce qui suit son premier « ? » ou « # ». */
+var sansParametres = (mot) => {
+	const i = mot.search(/[?#]/);
+	return i > 0 && mot.slice(0, i).includes("/") ? mot.slice(0, i) : mot;
 };
+/**
+* Retire d'un message d'erreur ce qui pourrait être personnel ou secret : paramètres d'adresse, jetons, courriels,
+* téléphones. L'entrée est coupée AVANT toute expression (au dernier blanc, jamais au milieu d'un courriel), et
+* aucune expression ne revient en arrière sans fin : une erreur de 100 000 caractères (une image en « data: »…)
+* ne gèle pas l'onglet.
+*/
+function masquer(texte, max = 300) {
+	let t = String(texte ?? "");
+	const entree = max * 3;
+	if (t.length > entree) {
+		t = t.slice(0, entree);
+		const blanc = Math.max(t.lastIndexOf(" "), t.lastIndexOf("\n"), t.lastIndexOf("	"));
+		t = blanc > 0 ? `${t.slice(0, blanc)} […]` : "[coupé]";
+	}
+	return t.replace(/[^\s"'<>]+/g, sansParametres).replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[jeton]").replace(/\bBearer\s+[\w.~+/-]+=*/gi, "Bearer [jeton]").replace(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/gi, "[courriel]").replace(/\b[A-Za-z0-9_-]{32,}\b/g, "[jeton]").replace(/(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g, "[téléphone]").replace(/\s+/g, " ").trim().slice(0, max);
+}
+var MARQUES = [
+	[/Microsoft Edge/i, "Edge"],
+	[/Opera/i, "Opera"],
+	[/Brave/i, "Brave"],
+	[/Google Chrome/i, "Chrome"],
+	[/Chromium/i, "Chromium"]
+];
+/** « Edge 131 » et « Windows » à partir de l'agent utilisateur (et des marques du navigateur, quand il les donne). */
+function lireNavigateur(ua, marques = []) {
+	let navigateur = "";
+	for (const [motif, nom] of MARQUES) {
+		const m = marques.find((x) => motif.test(x.brand));
+		if (m) {
+			navigateur = `${nom} ${parseInt(m.version, 10) || ""}`.trim();
+			break;
+		}
+	}
+	if (!navigateur) for (const [motif, nom] of [
+		[/Edg(?:A|iOS)?\/(\d+)/, "Edge"],
+		[/OPR\/(\d+)/, "Opera"],
+		[/FxiOS\/(\d+)/, "Firefox"],
+		[/Firefox\/(\d+)/, "Firefox"],
+		[/CriOS\/(\d+)/, "Chrome"],
+		[/Chrome\/(\d+)/, "Chrome"],
+		[/Version\/(\d+)(?:\.\d+)*.*Safari/, "Safari"]
+	]) {
+		const m = motif.exec(ua);
+		if (m) {
+			navigateur = `${nom} ${m[1]}`;
+			break;
+		}
+	}
+	let systeme = "Inconnu";
+	let m;
+	if (m = /(?:iPhone|iPad|iPod).*?OS (\d+)_/.exec(ua)) systeme = `iOS ${m[1]}`;
+	else if (m = /Android (\d+)/.exec(ua)) systeme = `Android ${m[1]}`;
+	else if (/Windows NT/.test(ua)) systeme = "Windows";
+	else if (/CrOS/.test(ua)) systeme = "ChromeOS";
+	else if (/Mac OS X/.test(ua)) systeme = "macOS";
+	else if (/Linux/.test(ua)) systeme = "Linux";
+	return {
+		navigateur: navigateur || "Inconnu",
+		systeme
+	};
+}
+/** Windows 10 et 11 ont le même agent utilisateur : seule la version de la plateforme (13 et plus) dit Windows 11. */
+function windowsSelonVersion(versionPlateforme) {
+	const majeure = parseInt(String(versionPlateforme ?? ""), 10);
+	if (Number.isNaN(majeure)) return "Windows";
+	return majeure >= 13 ? "Windows 11" : "Windows 10";
+}
+// src/lib/nouveautes/journal.ts
+var fichier = (u) => masquer((String(u ?? "").split(/[?#]/)[0] ?? "").split("/").pop() || "", 80);
+function demarrerJournal(max = 20) {
+	const entrees = [];
+	const noter = (genre, message) => {
+		const propre = masquer(message);
+		if (!propre || entrees[entrees.length - 1]?.message === propre) return;
+		entrees.push({
+			quand: (/* @__PURE__ */ new Date()).toISOString(),
+			genre,
+			message: propre
+		});
+		if (entrees.length > max) entrees.shift();
+	};
+	const surErreur = (e) => {
+		if (e instanceof ErrorEvent) {
+			const ou = e.filename ? ` (${fichier(e.filename)}:${e.lineno})` : "";
+			noter("erreur", `${e.message || "Erreur"}${ou}`);
+			return;
+		}
+		const cible = e.target;
+		if (cible && cible !== window && cible.tagName) noter("ressource", `Ressource introuvable : ${cible.tagName.toLowerCase()} ${fichier(cible.src || cible.href || "")}`);
+	};
+	const surPromesse = (e) => {
+		const r = e.reason;
+		noter("promesse", r instanceof Error ? `${r.name}: ${r.message}` : `Promesse rejetée : ${String(r)}`);
+	};
+	window.addEventListener("error", surErreur, true);
+	window.addEventListener("unhandledrejection", surPromesse);
+	return {
+		lire: () => entrees.slice(),
+		arreter() {
+			window.removeEventListener("error", surErreur, true);
+			window.removeEventListener("unhandledrejection", surPromesse);
+		}
+	};
+}
+// src/lib/nouveautes/textes.ts
+var pluriel = (n, un, plusieurs) => n === 1 ? un : plusieurs;
+var TEXTES = {
+	aide: "Aide",
+	aideEtiquette: "Aide : nouveautés, visite guidée, signaler un problème",
+	/** Le même nom quand l'app n'a pas (encore) « Signaler » : on n'annonce pas ce que le menu n'a pas. */
+	aideEtiquetteSansSignaler: "Aide : nouveautés et visite guidée",
+	aideNeuf: "Aide : des nouveautés à voir",
+	nouveautes: "Nouveautés",
+	nouveautesSous: (version) => `Ce qui change dans la ${version}`,
+	visite: "Visite guidée",
+	visiteSous: (titre, duree) => duree ? `${titre}, ${duree}` : titre,
+	signaler: "Signaler un problème",
+	signalerSous: "Un bogue, une idée, une question",
+	versionPied: (version) => `Version ${version}`,
+	toutesVersions: "Toutes les versions",
+	puceVersion: (version) => `Version ${version}`,
+	fermer: "Fermer",
+	retourNouveautes: "Retour aux nouveautés",
+	agrandir: "Agrandir",
+	agrandirEtiquette: (titre) => `Agrandir l’image : ${titre}`,
+	imageAbsente: "Image indisponible",
+	genres: {
+		nouveau: "Nouveau",
+		ameliore: "Amélioré",
+		corrige: "Corrigé"
+	},
+	pourToi: "Pour toi :",
+	montreMoi: "Montre-moi",
+	essayer: "Essayer",
+	precedent: "Précédent",
+	suivant: "Suivant",
+	termine: "Terminé",
+	compteur: (n, total) => `${n} sur ${total}`,
+	clavierTourner: "pour tourner",
+	clavierFermer: "pour fermer",
+	etAussi: "Et aussi",
+	corrigeDans: (version) => `Corrigé dans la ${version}`,
+	aussiDans: (version) => `Aussi dans la ${version}`,
+	depuisVisite: "Depuis ta dernière visite",
+	versionsSautees: (n) => `Tu as sauté ${n} ${pluriel(n, "version", "versions")}`,
+	voirToutes: "Voir toutes les versions",
+	tuLavaisSignale: "Tu l’avais signalé",
+	merci: "merci !",
+	taVersion: "Ta version",
+	revoir: "Revoir les nouveautés",
+	bienvenue: (nom) => `Bienvenue dans ${nom}`,
+	bienvenueSous: (duree) => `Un tour rapide${duree ? ` (${duree})` : ""} pour trouver l’essentiel.`,
+	faireLeTour: "Faire le tour",
+	plusTard: "Plus tard",
+	visiteEtape: (n, total) => `étape ${n} sur ${total}`,
+	visiteAttente: "Un instant…",
+	fermerVisite: "Fermer la visite",
+	passer: "Passer",
+	types: {
+		probleme: "Problème",
+		idee: "Idée",
+		question: "Question"
+	},
+	typeEtiquette: "Type de message",
+	questions: {
+		probleme: "Qu’est-ce qui se passe ?",
+		idee: "Quelle est ton idée ?",
+		question: "Quelle est ta question ?"
+	},
+	bloquant: "Ça m’empêche de travailler",
+	capture: "Joindre une capture de l’écran",
+	captureImage: "Joindre une image",
+	captureChoisir: "Choisir",
+	imageIllisible: "Cette image ne s’ouvre pas. Essaie une capture en PNG ou en JPEG.",
+	captureRefaire: "Refaire",
+	captureRetirer: "Retirer",
+	captureRefusee: "Pas de capture : le partage a été annulé.",
+	captureEcran: "L’écran entier peut montrer autre chose : partage plutôt cet onglet ou cette fenêtre.",
+	noteFlou: "Les zones privées sont floutées.",
+	contexteTitre: "Ce qui part avec ton message",
+	elements: (n) => `${n} ${pluriel(n, "élément", "éléments")}`,
+	ctx: {
+		app: "App",
+		ecran: "Écran",
+		navigateur: "Navigateur",
+		taille: "Taille d’écran",
+		theme: "Thème",
+		erreurs: "Erreurs de la page",
+		compte: "Compte"
+	},
+	erreursValeur: (n) => n === 0 ? "Aucune" : `${n} (messages seulement)`,
+	themes: {
+		clair: "Clair",
+		sombre: "Sombre"
+	},
+	compteLie: "Lié, pour te prévenir",
+	noteSansNom: "Ton nom n’est jamais joint.",
+	noteCompte: "Lié à ton compte, pour te prévenir quand c’est réglé.",
+	annuler: "Annuler",
+	envoyer: "Envoyer",
+	envoi: "Envoi…",
+	dicter: "Dicter",
+	courriel: "Ton courriel (facultatif)",
+	courrielAide: "Seulement pour te répondre.",
+	messageVide: "Écris quelques mots avant d’envoyer.",
+	erreurEnvoi: "L’envoi n’a pas marché. Réessaie dans un instant.",
+	recu: "C’est reçu, merci",
+	recuTexte: "Garde ce numéro. Tu verras ici quand ce sera réglé.",
+	suivi: [
+		"Reçu · à l’instant",
+		"En cours",
+		"Réglé dans une prochaine version"
+	],
+	copier: "Copier le numéro",
+	copie: "Copié",
+	retourA: (nom) => `Retour à ${nom}`,
+	enAttente: "Pas de réseau pour l’instant",
+	enAttenteTexte: "Ton message est gardé sur cet appareil, sans la capture. Il partira tout seul au retour du réseau."
+};
+/** Les mots de l'app : TEXTES, avec ses remplacements (les groupes comme `genres` se fusionnent clé par clé). */
+function fusionnerTextes(remplacements = {}) {
+	const sortie = { ...TEXTES };
+	for (const [cle, valeur] of Object.entries(remplacements)) {
+		const base = TEXTES[cle];
+		sortie[cle] = base && typeof base === "object" && !Array.isArray(base) && valeur && typeof valeur === "object" ? {
+			...base,
+			...valeur
+		} : valeur;
+	}
+	return sortie;
+}
+/** « 2026-12-10 » → « 10 décembre 2026 » (ou « 10 déc. » en court), sans décalage de fuseau. */
+function dateLisible(iso, court = false) {
+	const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? "");
+	if (!m) return iso ?? "";
+	const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+	return new Intl.DateTimeFormat("fr-CA", court ? {
+		day: "numeric",
+		month: "short"
+	} : {
+		day: "numeric",
+		month: "long",
+		year: "numeric"
+	}).format(d).replace(/^1 /, "1er ");
+}
+// src/lib/nouveautes/dom.ts
+function el(tag, p = {}, ...enfants) {
+	const n = document.createElement(tag);
+	if (p.classe) n.className = p.classe;
+	for (const [k, v] of Object.entries(p.attrs ?? {})) {
+		if (v === false || v === null || v === void 0) continue;
+		n.setAttribute(k, v === true ? "" : String(v));
+	}
+	if (p.texte !== void 0) n.textContent = p.texte;
+	for (const [type, f] of Object.entries(p.on ?? {})) n.addEventListener(type, f);
+	for (const e of enfants) if (e !== null && e !== void 0 && e !== false) n.append(e);
+	return n;
+}
+var FORMES = {
+	x: ["M18 6 6 18", "m6 6 12 12"],
+	aide: [
+		["circle", {
+			cx: 12,
+			cy: 12,
+			r: 10
+		}],
+		"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3",
+		"M12 17h.01"
+	],
+	etincelles: ["M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.14-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.14a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.14 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.14a.5.5 0 0 1-.96 0z"],
+	boussole: [["circle", {
+		cx: 12,
+		cy: 12,
+		r: 10
+	}], "m16.24 7.76-1.8 5.41a2 2 0 0 1-1.27 1.27L7.76 16.24l1.8-5.41a2 2 0 0 1 1.27-1.27z"],
+	bogue: [
+		"m8 2 1.88 1.88",
+		"M14.12 3.88 16 2",
+		"M9 7.13v-1a3 3 0 1 1 6 0v1",
+		"M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6",
+		"M12 20v-9",
+		"M6.53 9C4.6 8.8 3 7.1 3 5",
+		"M6 13H2",
+		"M3 21c0-2.1 1.7-3.9 3.8-4",
+		"M20.97 5c0 2.1-1.6 3.8-3.5 4",
+		"M22 13h-4",
+		"M17.2 17c2.1.1 3.8 1.9 3.8 4"
+	],
+	idee: [
+		"M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5",
+		"M9 18h6",
+		"M10 22h4"
+	],
+	question: [
+		"M7.9 20A9 9 0 1 0 4 16.1L2 22Z",
+		"M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3",
+		"M12 17h.01"
+	],
+	droite: ["m9 18 6-6-6-6"],
+	gauche: ["m15 18-6-6 6-6"],
+	retour: ["m12 19-7-7 7-7", "M19 12H5"],
+	coche: ["M20 6 9 17l-5-5"],
+	jouer: ["M7 4 20 12 7 20Z"],
+	micro: [
+		"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z",
+		"M19 10v2a7 7 0 0 1-14 0v-2",
+		"M12 19v3"
+	],
+	appareil: ["M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z", ["circle", {
+		cx: 12,
+		cy: 13,
+		r: 3
+	}]],
+	agrandir: [
+		"M15 3h6v6",
+		"M9 21H3v-6",
+		"M21 3l-7 7",
+		"M3 21l7-7"
+	],
+	historique: [
+		"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+		"M3 3v5h5",
+		"M12 7v5l4 2"
+	],
+	cle: ["M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"],
+	oeil: [
+		"M9.88 9.88a3 3 0 1 0 4.24 4.24",
+		"M10.73 5.08A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13 13 0 0 1-1.67 2.68",
+		"M6.61 6.61A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.39-1.61",
+		"M2 2l20 20"
+	],
+	envoyer: ["m22 2-7 20-4-9-9-4Z", "M22 2 11 13"],
+	copier: [["rect", {
+		width: 14,
+		height: 14,
+		x: 8,
+		y: 8,
+		rx: 2
+	}], "M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"],
+	bouclier: ["M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z", "m9 12 2 2 4-4"],
+	image: [
+		["rect", {
+			width: 18,
+			height: 18,
+			x: 3,
+			y: 3,
+			rx: 2
+		}],
+		["circle", {
+			cx: 9,
+			cy: 9,
+			r: 2
+		}],
+		"m21 15-3.09-3.09a2 2 0 0 0-2.82 0L6 21"
+	],
+	horsLigne: [
+		"M2 2l20 20",
+		"M16.72 11.06A10.94 10.94 0 0 1 19 12.55",
+		"M5 12.55a10.94 10.94 0 0 1 5.17-2.39",
+		"M10.71 5.05A16 16 0 0 1 22.58 9",
+		"M1.42 9a15.91 15.91 0 0 1 4.7-2.88",
+		"M8.53 16.11a6 6 0 0 1 6.95 0",
+		"M12 20h.01"
+	],
+	alerte: [
+		"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+		"M12 9v4",
+		"M12 17h.01"
+	]
+};
+var SVG$1 = "http://www.w3.org/2000/svg";
+function icone(nom, classe = "") {
+	const s = document.createElementNS(SVG$1, "svg");
+	s.setAttribute("class", `nv-i${classe ? " " + classe : ""}`);
+	s.setAttribute("viewBox", "0 0 24 24");
+	s.setAttribute("aria-hidden", "true");
+	s.setAttribute("focusable", "false");
+	for (const f of FORMES[nom]) {
+		const [tag, attrs] = typeof f === "string" ? ["path", { d: f }] : f;
+		const n = document.createElementNS(SVG$1, tag);
+		for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, String(v));
+		s.append(n);
+	}
+	return s;
+}
+/** Un champ où l'on écrit : on n'ouvre rien par-dessus. */
+function estSaisie(n) {
+	if (!n || !(n instanceof HTMLElement)) return false;
+	if (n.isContentEditable) return true;
+	if (n instanceof HTMLTextAreaElement || n instanceof HTMLSelectElement) return true;
+	if (n instanceof HTMLInputElement) return ![
+		"button",
+		"submit",
+		"reset",
+		"checkbox",
+		"radio",
+		"range",
+		"color",
+		"file",
+		"image"
+	].includes(n.type);
+	return false;
+}
+var mouvementReduit = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+var telephone = () => innerWidth < 640;
+var attendre = (ms) => new Promise((r) => setTimeout(r, ms));
+/** Une fenêtre modale du module (<dialog>), retirée de la page à sa fermeture. */
+function dialogue(classe, etiquette) {
+	const d = el("dialog", {
+		classe: `nv ${classe}`,
+		attrs: { "aria-labelledby": etiquette }
+	});
+	d.addEventListener("close", () => d.remove());
+	document.body.append(d);
+	return d;
+}
+// src/lib/nouveautes/fenetre.ts
+var norme = (s) => s.trim().toUpperCase();
+function ouvrirFenetre(ctx, o) {
+	const t = ctx.t;
+	const c = o.contenu;
+	const d = dialogue("nv-fenetre", "nv-f-titre");
+	const annonce = el("p", {
+		classe: "nv-sr",
+		attrs: { "aria-live": "polite" }
+	});
+	const aAussi = !!c && (c.aussi.length > 0 || c.manquees.length > 0);
+	const nbPages = c ? c.pages.length + (aAussi ? 1 : 0) : 0;
+	let vue = c && nbPages ? o.vue ?? "pages" : "historique";
+	let index = 0;
+	let apres = null;
+	const fermer = (ensuite) => {
+		apres = ensuite ?? null;
+		if (d.open) d.close();
+	};
+	d.addEventListener("close", () => {
+		o.surFermer?.();
+		const f = apres;
+		apres = null;
+		f?.();
+	});
+	const signale = (num) => el("span", { classe: "nv-signale" }, icone("coche"), `${t.tuLavaisSignale} · `, el("span", {
+		classe: "nv-num",
+		texte: num
+	}));
+	const urlImage = (img) => ctx.image(ctx.theme() === "sombre" && img.sombre ? img.sombre : img.clair);
+	function tete(titre) {
+		return el("header", { classe: "nv-tete" }, vue === "historique" && nbPages > 0 ? el("button", {
+			classe: "nv-icone",
+			attrs: {
+				type: "button",
+				"aria-label": t.retourNouveautes,
+				"data-nv-role": "retour"
+			},
+			on: { click: () => montrer("pages", 0) }
+		}, icone("retour")) : null, c ? el("span", { classe: "nv-puce" }, icone("etincelles"), t.puceVersion(versionCourte(c.version.version))) : null, el("h2", {
+			attrs: { id: "nv-f-titre" },
+			texte: titre
+		}), el("div", { classe: "nv-droite" }, vue === "pages" ? el("button", {
+			classe: "nv-lien nv-large",
+			attrs: {
+				type: "button",
+				"data-nv-role": "versions"
+			},
+			on: { click: () => montrer("historique") }
+		}, icone("historique"), t.toutesVersions) : null, el("button", {
+			classe: "nv-icone",
+			attrs: {
+				type: "button",
+				"aria-label": t.fermer
+			},
+			on: { click: () => fermer() }
+		}, icone("x"))));
+	}
+	function corpsPage(p) {
+		let figure = null;
+		if (p.image) {
+			const src = urlImage(p.image);
+			const alt = p.image.alt;
+			const img = el("img", { attrs: {
+				src,
+				alt,
+				decoding: "async"
+			} });
+			figure = el("figure", { classe: "nv-capture" }, img, el("button", {
+				classe: "nv-agrandir",
+				attrs: {
+					type: "button",
+					"aria-label": t.agrandirEtiquette(p.titre)
+				},
+				on: { click: () => loupe(src, alt) }
+			}, icone("agrandir"), t.agrandir));
+			img.addEventListener("error", () => figure?.replaceChildren(el("div", { classe: "nv-image-absente" }, icone("image"), t.imageAbsente)), { once: true });
+		}
+		const actions = [p.montreMoi && o.surMontreMoi ? el("button", {
+			classe: "nv-btn nv-btn-2",
+			attrs: {
+				type: "button",
+				"data-nv-role": "montre"
+			},
+			on: { click: () => fermer(() => o.surMontreMoi?.(p.montreMoi ?? "")) }
+		}, icone("jouer"), t.montreMoi) : null, p.essayer && o.surEssayer ? el("button", {
+			classe: "nv-lien",
+			attrs: {
+				type: "button",
+				"data-nv-role": "essayer"
+			},
+			on: { click: () => fermer(() => o.surEssayer?.(p.essayer ?? "")) }
+		}, t.essayer, icone("droite")) : null].filter(Boolean);
+		const texte = el("div", { classe: "nv-texte" }, el("p", { classe: "nv-etape" }, el("span", {
+			classe: "nv-type",
+			texte: t.genres[p.genre] ?? t.genres.nouveau
+		}), el("span", {
+			attrs: { "aria-hidden": "true" },
+			texte: "·"
+		}), el("span", { texte: dateLisible(c?.version.date ?? "") })), el("h3", { texte: p.titre }), el("p", {
+			classe: "nv-desc",
+			texte: p.texte
+		}), p.points?.length ? el("ul", { classe: "nv-points" }, ...p.points.slice(0, 3).map((x) => el("li", {}, icone("coche"), el("span", { texte: x })))) : null, p.pourToi ? el("p", { classe: "nv-pourtoi" }, el("b", { texte: t.pourToi }), ` ${p.pourToi}`) : null, actions.length ? el("div", { classe: "nv-actions" }, ...actions) : null);
+		return el("div", { classe: `nv-corps${figure ? "" : " nv-sans-image"}` }, figure, texte);
+	}
+	function ligneAussi(a) {
+		const genre = a.genre ?? "corrige";
+		const autreVersion = !!c && a.version !== c.version.version;
+		return el("li", { classe: a.aMoi ? "nv-toi" : "" }, el("span", { classe: "nv-ic" }, icone(a.aMoi ? "coche" : genre === "corrige" ? "cle" : "etincelles")), el("div", {}, el("p", { texte: a.texte }), a.aMoi || autreVersion ? el("div", { classe: "nv-meta" }, a.aMoi ? signale(a.aMoi) : null, a.aMoi ? el("span", {
+			classe: "nv-date",
+			texte: t.merci
+		}) : null, autreVersion ? el("span", {
+			classe: "nv-version",
+			texte: versionCourte(a.version)
+		}) : null) : null));
+	}
+	function corpsAussi() {
+		if (!c) return el("div");
+		const v = versionCourte(c.version.version);
+		const toutCorrige = c.aussi.every((a) => (a.genre ?? "corrige") === "corrige");
+		const gauche = c.aussi.length ? el("section", {}, el("h3", { texte: t.etAussi }), el("p", {
+			classe: "nv-sous",
+			texte: toutCorrige ? t.corrigeDans(v) : t.aussiDans(v)
+		}), el("ul", { classe: "nv-liste" }, ...c.aussi.map(ligneAussi))) : null;
+		const droite = c.manquees.length ? el("section", {}, el("h3", { texte: t.depuisVisite }), el("p", {
+			classe: "nv-sous",
+			texte: t.versionsSautees(c.manquees.length)
+		}), el("ul", { classe: "nv-liste" }, ...c.manquees.map((m) => el("li", {}, el("span", { classe: "nv-ic" }, icone("historique")), el("div", {}, el("p", { texte: m.resume }), el("div", { classe: "nv-meta" }, el("span", {
+			classe: "nv-version",
+			texte: versionCourte(m.version)
+		}), el("span", {
+			classe: "nv-date",
+			texte: dateLisible(m.date, true)
+		})))))), el("button", {
+			classe: "nv-lien",
+			attrs: { type: "button" },
+			on: { click: () => montrer("historique") }
+		}, t.voirToutes, icone("droite"))) : null;
+		return el("div", { classe: `nv-aussi${gauche && droite ? "" : " nv-aussi-un"}` }, gauche, droite);
+	}
+	function corpsHistorique() {
+		const mien = new Set(o.mesTickets.map(norme));
+		const ligne = (genre, texte, num) => el("li", {}, el("span", {
+			classe: `nv-tag nv-tag-${genre}`,
+			texte: t.genres[genre]
+		}), el("span", { texte }), num ? signale(num) : null);
+		return el("div", { classe: "nv-histo" }, ...versionsJusqua(o.fichier, o.versionApp).map((v) => {
+			const items = [...(v.pages ?? []).map((p) => ligne(p.genre, p.titre, null)), ...(v.aussi ?? []).map((a) => ligne(a.genre ?? "corrige", a.texte, (a.tickets ?? []).find((x) => mien.has(norme(x))) ?? null))];
+			const montree = !!c && v.version === c.version.version && nbPages > 0;
+			return el("article", { classe: "nv-histo-v" }, el("div", { classe: "nv-g" }, el("b", { texte: versionCourte(v.version) }), el("div", { texte: dateLisible(v.date) }), comparerVersions(v.version, o.versionApp) === 0 ? el("span", {
+				classe: "nv-puce",
+				texte: t.taVersion
+			}) : null), el("div", {}, el("h4", { texte: v.resume }), items.length ? el("ul", {}, ...items) : null, montree ? el("button", {
+				classe: "nv-lien",
+				attrs: { type: "button" },
+				on: { click: () => montrer("pages", 0) }
+			}, icone("jouer"), t.revoir) : null));
+		}));
+	}
+	function pied() {
+		const dernier = index >= nbPages - 1;
+		const plusieurs = nbPages > 1;
+		return el("footer", { classe: "nv-pied" }, plusieurs ? el("div", {
+			classe: "nv-progres",
+			attrs: { "aria-hidden": "true" }
+		}, ...Array.from({ length: nbPages }, (_, i) => el("i", { classe: i === index ? "nv-on" : i < index ? "nv-fait" : "" }))) : null, plusieurs ? el("span", {
+			classe: "nv-compteur",
+			texte: t.compteur(index + 1, nbPages)
+		}) : null, plusieurs ? el("span", { classe: "nv-clavier nv-large" }, el("kbd", { texte: "←" }), el("kbd", { texte: "→" }), ` ${t.clavierTourner} · `, el("kbd", { texte: "Échap" }), ` ${t.clavierFermer}`) : null, el("div", { classe: "nv-droite" }, index > 0 ? el("button", {
+			classe: "nv-btn nv-btn-2 nv-large",
+			attrs: {
+				type: "button",
+				"data-nv-role": "precedent"
+			},
+			on: { click: () => tourner(-1) }
+		}, icone("gauche"), t.precedent) : null, el("button", {
+			classe: "nv-btn nv-btn-1",
+			attrs: {
+				type: "button",
+				"data-nv-role": "suivant"
+			},
+			on: { click: () => dernier ? fermer() : tourner(1) }
+		}, dernier ? t.termine : t.suivant, dernier ? null : icone("droite"))));
+	}
+	function rendre(role) {
+		const histo = vue === "historique";
+		d.classList.toggle("nv-vue-histo", histo);
+		const page = c && !histo && index < c.pages.length ? c.pages[index] : null;
+		const corps = histo ? corpsHistorique() : page ? corpsPage(page) : corpsAussi();
+		d.replaceChildren(tete(histo ? t.toutesVersions : t.nouveautes), corps, histo ? "" : pied(), annonce);
+		annonce.textContent = histo ? t.toutesVersions : `${t.compteur(index + 1, nbPages)} : ${page ? page.titre : t.etAussi}`;
+		if (!mouvementReduit()) corps.classList.add("nv-entre");
+		focaliser(role);
+	}
+	function focaliser(role) {
+		(role && d.querySelector(`[data-nv-role="${role}"]`) || d.querySelector("[data-nv-role=\"suivant\"], [data-nv-role=\"retour\"]") || d.querySelector(".nv-icone"))?.focus({ preventScroll: true });
+	}
+	function montrer(v, i = index) {
+		vue = v;
+		index = Math.max(0, Math.min(i, nbPages - 1));
+		rendre();
+	}
+	function tourner(sens) {
+		const role = document.activeElement?.dataset?.nvRole;
+		index = Math.max(0, Math.min(index + sens, nbPages - 1));
+		rendre(role);
+	}
+	d.addEventListener("keydown", (e) => {
+		if (vue !== "pages" || e.altKey || e.ctrlKey || e.metaKey) return;
+		if (e.key === "ArrowRight" && index < nbPages - 1) {
+			e.preventDefault();
+			tourner(1);
+		} else if (e.key === "ArrowLeft" && index > 0) {
+			e.preventDefault();
+			tourner(-1);
+		}
+	});
+	let x0 = 0;
+	let y0 = 0;
+	d.addEventListener("pointerdown", (e) => {
+		x0 = e.clientX;
+		y0 = e.clientY;
+	});
+	d.addEventListener("pointerup", (e) => {
+		if (e.pointerType !== "touch" || vue !== "pages") return;
+		const dx = e.clientX - x0;
+		if (Math.abs(dx) > 60 && Math.abs(e.clientY - y0) < 45) {
+			if (dx < 0 && index < nbPages - 1) tourner(1);
+			else if (dx > 0 && index > 0) tourner(-1);
+		}
+	});
+	function loupe(src, alt) {
+		const l = dialogue("nv-loupe", "nv-l-titre");
+		l.append(el("h2", {
+			classe: "nv-sr",
+			attrs: { id: "nv-l-titre" },
+			texte: alt
+		}), el("img", { attrs: {
+			src,
+			alt
+		} }), el("button", {
+			classe: "nv-icone nv-loupe-fermer",
+			attrs: {
+				type: "button",
+				"aria-label": t.fermer,
+				autofocus: true
+			},
+			on: { click: () => l.close() }
+		}, icone("x")));
+		l.addEventListener("click", (e) => {
+			if (e.target === l || e.target.tagName === "IMG") l.close();
+		});
+		l.showModal();
+	}
+	rendre();
+	d.showModal();
+	focaliser();
+	return { fermer: () => fermer() };
+}
+/** Première visite : « Faire le tour » ou « Plus tard », rien d'autre. */
+function ouvrirAccueil(ctx, o) {
+	const t = ctx.t;
+	const d = dialogue("nv-accueil", "nv-a-titre");
+	let tour = false;
+	d.append(el("span", { classe: "nv-accueil-tuile" }, icone("boussole")), el("h2", {
+		attrs: { id: "nv-a-titre" },
+		texte: t.bienvenue(ctx.nom)
+	}), el("p", { texte: t.bienvenueSous(o.visite.duree) }), el("div", { classe: "nv-accueil-actions" }, el("button", {
+		classe: "nv-btn nv-btn-2",
+		attrs: { type: "button" },
+		on: { click: () => d.close() }
+	}, t.plusTard), el("button", {
+		classe: "nv-btn nv-btn-1",
+		attrs: {
+			type: "button",
+			autofocus: true
+		},
+		on: { click: () => {
+			tour = true;
+			d.close();
+		} }
+	}, icone("boussole"), t.faireLeTour)));
+	d.addEventListener("close", () => tour ? o.surTour() : o.surPlusTard());
+	d.showModal();
+	return { fermer: () => d.open && d.close() };
+}
+// src/lib/nouveautes/visite.ts
+var SVG = "http://www.w3.org/2000/svg";
+var MARGE = 6;
+var ATTENTE_CIBLE = 3e3;
+var px$1 = (v) => `${Math.round(v)}px`;
+function montrerCouche(n) {
+	if (typeof n.showPopover === "function") try {
+		n.showPopover();
+		return;
+	} catch {}
+	n.classList.add("nv-sans-couche");
+}
+function cacherCouche(n) {
+	try {
+		if (typeof n.hidePopover === "function" && n.matches(":popover-open")) n.hidePopover();
+	} catch {}
+}
+var estVisible = (n) => {
+	const r = n.getBoundingClientRect();
+	return r.width > 0 && r.height > 0 && getComputedStyle(n).visibility !== "hidden";
+};
+/** La première cible VISIBLE : une app réactive a souvent deux copies d'un élément (barre latérale et barre du bas). */
+var trouverVisible = (selecteur) => Array.from(document.querySelectorAll(selecteur)).find(estVisible) ?? null;
+function attendreCible(selecteur, annule) {
+	const debut = performance.now();
+	return new Promise((ok) => {
+		const essai = () => {
+			if (annule()) return ok(null);
+			const n = trouverVisible(selecteur);
+			if (n) return ok(n);
+			if (performance.now() - debut > ATTENTE_CIBLE) return ok(null);
+			setTimeout(essai, 100);
+		};
+		essai();
+	});
+}
+function lancerVisite(ctx, o) {
+	const t = ctx.t;
+	const avant = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+	const conteneur = el("div", {
+		classe: "nv nv-visite",
+		attrs: { popover: "manual" }
+	});
+	const svg = document.createElementNS(SVG, "svg");
+	svg.setAttribute("class", "nv-masque");
+	svg.setAttribute("aria-hidden", "true");
+	const voile = document.createElementNS(SVG, "path");
+	voile.setAttribute("fill-rule", "evenodd");
+	svg.append(voile);
+	const anneau = el("div", {
+		classe: "nv-anneau",
+		attrs: { hidden: true }
+	});
+	const fleche = el("span", {
+		classe: "nv-bulle-fleche",
+		attrs: { "aria-hidden": "true" }
+	});
+	const bulle = el("div", {
+		classe: "nv-bulle",
+		attrs: {
+			role: "dialog",
+			hidden: true
+		}
+	});
+	conteneur.append(svg, anneau, bulle);
+	document.body.append(conteneur);
+	montrerCouche(conteneur);
+	const rayon = parseFloat(getComputedStyle(conteneur).getPropertyValue("--nv-rayon-moyen")) || 12;
+	let i = 0;
+	let etape = o.etapes[0];
+	let cible = null;
+	let selecteur = "";
+	let fini = false;
+	let jeton = 0;
+	let raf = 0;
+	let derniere = "";
+	async function aller(n) {
+		const mon = ++jeton;
+		const annule = () => mon !== jeton || fini;
+		const suivante = o.etapes[n];
+		if (!suivante) return;
+		i = n;
+		etape = suivante;
+		cible = null;
+		selecteur = "";
+		bulle.hidden = true;
+		const patience = window.setTimeout(() => {
+			if (!annule()) rendreAttente(mon);
+		}, 250);
+		try {
+			if (etape.route && o.route && o.route() !== etape.route) {
+				if (!o.naviguer) return sauter(mon);
+				const navigue = etape.route;
+				await Promise.race([Promise.resolve().then(() => o.naviguer?.(navigue)), attendre(ATTENTE_CIBLE)]).catch(() => void 0);
+				if (annule()) return;
+			}
+			if (etape.cible) {
+				selecteur = `[data-visite="${CSS.escape(etape.cible)}"]`;
+				cible = await attendreCible(selecteur, annule);
+			}
+		} finally {
+			window.clearTimeout(patience);
+		}
+		if (annule()) return;
+		if (etape.cible) {
+			if (!cible) return sauter(mon);
+			const r = cible.getBoundingClientRect();
+			if (r.top < 0 || r.left < 0 || r.bottom > innerHeight || r.right > innerWidth) cible.scrollIntoView({
+				block: "center",
+				inline: "nearest",
+				behavior: mouvementReduit() ? "auto" : "smooth"
+			});
+		}
+		rendreBulle();
+		derniere = "";
+		positionner();
+		bulle.querySelector("[data-nv-role=\"suivant\"]")?.focus({ preventScroll: true });
+	}
+	/** L'élément n'est pas venu en 3 secondes : on passe à l'étape suivante (ou on termine). */
+	function sauter(mon) {
+		if (mon !== jeton || fini) return;
+		if (i < o.etapes.length - 1) aller(i + 1);
+		else terminer("fini");
+	}
+	const enTete = (total) => el("p", { classe: "nv-etape" }, el("span", { attrs: { id: "nv-v-etape" } }, el("span", {
+		classe: "nv-type",
+		texte: t.visite
+	}), ` · ${t.visiteEtape(i + 1, total)}`), el("button", {
+		classe: "nv-icone nv-icone-petite",
+		attrs: {
+			type: "button",
+			"aria-label": t.fermerVisite
+		},
+		on: { click: () => terminer("ferme") }
+	}, icone("x")));
+	/** L'étape se fait attendre : on le dit, et on laisse passer ou fermer. */
+	function rendreAttente(mon) {
+		const total = o.etapes.length;
+		bulle.setAttribute("aria-labelledby", "nv-v-etape");
+		bulle.removeAttribute("aria-describedby");
+		const suite = el("button", {
+			classe: "nv-btn nv-btn-2",
+			attrs: { type: "button" },
+			on: { click: () => sauter(mon) }
+		}, i < total - 1 ? t.suivant : t.termine);
+		bulle.replaceChildren(fleche, enTete(total), el("p", {
+			classe: "nv-attente",
+			attrs: { role: "status" },
+			texte: t.visiteAttente
+		}), el("div", { classe: "nv-bulle-pied" }, el("div", { classe: "nv-droite" }, suite)));
+		bulle.hidden = false;
+		derniere = "";
+		positionner();
+		suite.focus({ preventScroll: true });
+	}
+	function rendreBulle() {
+		const total = o.etapes.length;
+		const dernier = i === total - 1;
+		bulle.setAttribute("aria-labelledby", "nv-v-etape nv-v-titre");
+		bulle.setAttribute("aria-describedby", "nv-v-texte");
+		bulle.replaceChildren(fleche, enTete(total), el("h3", {
+			attrs: { id: "nv-v-titre" },
+			texte: etape.titre
+		}), el("p", {
+			attrs: { id: "nv-v-texte" },
+			texte: etape.texte
+		}), el("div", { classe: "nv-bulle-pied" }, total > 1 ? el("span", {
+			classe: "nv-points-v",
+			attrs: { "aria-hidden": "true" }
+		}, ...Array.from({ length: total }, (_, k) => el("i", { classe: k === i ? "nv-on" : "" }))) : null, dernier ? null : el("button", {
+			classe: "nv-lien nv-passer",
+			attrs: { type: "button" },
+			on: { click: () => terminer("ferme") }
+		}, t.passer), el("div", { classe: "nv-droite" }, i > 0 ? el("button", {
+			classe: "nv-btn nv-btn-2 nv-btn-carre",
+			attrs: {
+				type: "button",
+				"aria-label": t.precedent
+			},
+			on: { click: () => void aller(i - 1) }
+		}, icone("gauche")) : null, el("button", {
+			classe: "nv-btn nv-btn-1",
+			attrs: {
+				type: "button",
+				"data-nv-role": "suivant"
+			},
+			on: { click: () => dernier ? terminer("fini") : void aller(i + 1) }
+		}, dernier ? t.termine : t.suivant, dernier ? null : icone("droite")))));
+		bulle.hidden = false;
+		if (!mouvementReduit()) {
+			bulle.classList.remove("nv-entre");
+			bulle.offsetWidth;
+			bulle.classList.add("nv-entre");
+		}
+	}
+	function positionner() {
+		if (selecteur && (!cible || !cible.isConnected || !estVisible(cible))) cible = trouverVisible(selecteur) ?? cible;
+		const vw = document.documentElement.clientWidth || innerWidth;
+		const vh = innerHeight;
+		const r0 = cible && estVisible(cible) ? cible.getBoundingClientRect() : null;
+		const trou = r0 ? gonfler({
+			left: r0.left,
+			top: r0.top,
+			width: r0.width,
+			height: r0.height
+		}, MARGE) : null;
+		const tel = telephone();
+		const bw = bulle.offsetWidth;
+		const bh = bulle.offsetHeight;
+		const cle = [
+			vw,
+			vh,
+			tel,
+			bw,
+			bh,
+			bulle.hidden,
+			trou ? [
+				trou.left,
+				trou.top,
+				trou.width,
+				trou.height
+			].map(Math.round).join(",") : "-"
+		].join("|");
+		if (cle === derniere) return;
+		derniere = cle;
+		svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+		voile.setAttribute("d", cheminVoile(vw, vh, trou, rayon));
+		anneau.hidden = !trou;
+		if (trou) Object.assign(anneau.style, {
+			left: px$1(trou.left),
+			top: px$1(trou.top),
+			width: px$1(trou.width),
+			height: px$1(trou.height)
+		});
+		if (bulle.hidden) return;
+		bulle.classList.toggle("nv-bulle-tel", tel);
+		if (tel) {
+			bulle.classList.toggle("nv-bulle-haut", !!trou && trou.top + trou.height / 2 > vh / 2);
+			bulle.style.left = "";
+			bulle.style.top = "";
+			fleche.hidden = true;
+			return;
+		}
+		const p = placerBulle(trou, {
+			width: bw,
+			height: bh
+		}, {
+			width: vw,
+			height: vh
+		}, etape.cote ?? "auto");
+		bulle.style.left = px$1(p.left);
+		bulle.style.top = px$1(p.top);
+		fleche.hidden = p.fleche === null;
+		fleche.dataset.cote = p.cote;
+		if (p.fleche !== null) {
+			const horizontale = p.cote === "bas" || p.cote === "haut";
+			fleche.style.left = horizontale ? px$1(p.fleche - 7) : "";
+			fleche.style.top = horizontale ? "" : px$1(p.fleche - 7);
+		}
+	}
+	const boucle = () => {
+		if (fini) return;
+		positionner();
+		raf = requestAnimationFrame(boucle);
+	};
+	const surTouche = (e) => {
+		const a = document.activeElement;
+		if (a && a !== document.body && !bulle.contains(a)) return;
+		if (e.key === "Escape") {
+			e.preventDefault();
+			terminer("ferme");
+		} else if (e.key === "ArrowRight" && !bulle.hidden) {
+			e.preventDefault();
+			if (i < o.etapes.length - 1) aller(i + 1);
+			else terminer("fini");
+		} else if (e.key === "ArrowLeft" && i > 0 && !bulle.hidden) {
+			e.preventDefault();
+			aller(i - 1);
+		}
+	};
+	function terminer(fin) {
+		if (fini) return;
+		fini = true;
+		jeton++;
+		cancelAnimationFrame(raf);
+		document.removeEventListener("keydown", surTouche, true);
+		cacherCouche(conteneur);
+		conteneur.remove();
+		if (avant?.isConnected) avant.focus({ preventScroll: true });
+		o.surFin(fin);
+	}
+	document.addEventListener("keydown", surTouche, true);
+	if (!o.etapes.length) terminer("fini");
+	else {
+		raf = requestAnimationFrame(boucle);
+		aller(0);
+	}
+	return { arreter: () => terminer("ferme") };
+}
+// src/lib/nouveautes/aide.ts
+var px = (v) => `${Math.round(v)}px`;
+/** Prépare un bouton (créé par le module ou rendu par l'app). Rend la fonction qui le débranche. */
+function preparerBouton(b, ctx, surClic, surApproche) {
+	b.classList.add("nv-aide-btn");
+	if (b instanceof HTMLButtonElement && !b.getAttribute("type")) b.type = "button";
+	b.setAttribute("aria-label", ctx.t.aideEtiquette);
+	b.setAttribute("aria-haspopup", "menu");
+	b.setAttribute("aria-expanded", "false");
+	if (!b.querySelector("svg")) b.append(icone("aide"));
+	const clic = () => surClic();
+	const approche = () => surApproche();
+	b.addEventListener("click", clic);
+	b.addEventListener("pointerenter", approche, { once: true });
+	b.addEventListener("focus", approche, { once: true });
+	return () => {
+		b.removeEventListener("click", clic);
+		b.removeEventListener("pointerenter", approche);
+		b.removeEventListener("focus", approche);
+	};
+}
+/** Ouvre le menu sous le bouton (feuille du bas sur téléphone). Rend la fonction qui le ferme. */
+function ouvrirMenu(bouton, ctx, items, pied, surFermer) {
+	const t = ctx.t;
+	const menu = el("div", {
+		classe: "nv nv-menu",
+		attrs: {
+			popover: "auto",
+			role: "menu",
+			"aria-label": t.aide
+		}
+	});
+	const choix = [];
+	let choisi = null;
+	const fermer = () => cacherCouche(menu);
+	const choisir = (f) => {
+		choisi = f;
+		fermer();
+		if (menu.classList.contains("nv-sans-couche")) fin();
+	};
+	for (const it of items) {
+		const b = el("button", {
+			classe: `nv-menu-item${it.neuf ? " nv-neuf" : ""}`,
+			attrs: {
+				type: "button",
+				role: "menuitem"
+			},
+			on: { click: () => choisir(it.action) }
+		}, el("span", { classe: "nv-tuile" }, icone(it.icone)), el("span", { classe: "nv-menu-texte" }, el("b", { texte: it.titre }), el("small", { texte: it.sous })), it.compte ? el("span", {
+			classe: "nv-compte",
+			attrs: { "aria-label": `${it.compte}` },
+			texte: String(it.compte)
+		}) : null);
+		choix.push(b);
+		menu.append(b);
+	}
+	const histo = el("button", {
+		attrs: {
+			type: "button",
+			role: "menuitem"
+		},
+		texte: t.toutesVersions,
+		on: { click: () => choisir(pied.surHistorique) }
+	});
+	choix.push(histo);
+	menu.append(el("div", { classe: "nv-menu-pied" }, el("span", { texte: t.versionPied(pied.version) }), histo));
+	let fini = false;
+	function fin() {
+		if (fini) return;
+		fini = true;
+		document.removeEventListener("pointerdown", dehors, true);
+		bouton.setAttribute("aria-expanded", "false");
+		const focusPerdu = !document.activeElement || document.activeElement === document.body || menu.contains(document.activeElement);
+		menu.remove();
+		surFermer();
+		if (choisi) choisi();
+		else if (focusPerdu) bouton.focus({ preventScroll: true });
+	}
+	menu.addEventListener("toggle", (e) => {
+		if (e.newState === "closed") fin();
+	});
+	const dehors = (e) => {
+		if (!menu.contains(e.target) && e.target !== bouton) fin();
+	};
+	menu.addEventListener("keydown", (e) => {
+		const k = choix.indexOf(document.activeElement);
+		let n = -1;
+		if (e.key === "ArrowDown") n = (k + 1) % choix.length;
+		else if (e.key === "ArrowUp") n = (k - 1 + choix.length) % choix.length;
+		else if (e.key === "Home") n = 0;
+		else if (e.key === "End") n = choix.length - 1;
+		else if (e.key === "Tab") fermer();
+		else if (e.key === "Escape" && menu.classList.contains("nv-sans-couche")) fin();
+		if (n >= 0) {
+			e.preventDefault();
+			choix[n]?.focus();
+		}
+	});
+	document.body.append(menu);
+	montrerCouche(menu);
+	if (menu.classList.contains("nv-sans-couche")) document.addEventListener("pointerdown", dehors, true);
+	bouton.setAttribute("aria-expanded", "true");
+	if (telephone()) menu.classList.add("nv-menu-tel");
+	else {
+		const r = bouton.getBoundingClientRect();
+		const mw = menu.offsetWidth;
+		const mh = menu.offsetHeight;
+		const vw = document.documentElement.clientWidth || innerWidth;
+		const left = Math.min(vw - mw - 8, Math.max(8, r.right - mw));
+		let top = r.bottom + 8;
+		if (top + mh > innerHeight - 8) top = Math.max(8, r.top - 8 - mh);
+		menu.style.left = px(left);
+		menu.style.top = px(top);
+	}
+	choix[0]?.focus({ preventScroll: true });
+	return fermer;
+}
+// src/lib/nouveautes/signaler.ts
+var brouillon = null;
+var vidage = null;
+async function lireContexte(ctx, o) {
+	const nav = navigator;
+	const lu = lireNavigateur(navigator.userAgent, nav.userAgentData?.brands ?? []);
+	let systeme = lu.systeme;
+	if (systeme === "Windows" && nav.userAgentData?.getHighEntropyValues) try {
+		systeme = windowsSelonVersion((await nav.userAgentData.getHighEntropyValues(["platformVersion"])).platformVersion);
+	} catch {}
+	return {
+		version: o.version,
+		ecran: masquer(o.route(), 120),
+		navigateur: lu.navigateur,
+		systeme,
+		taille: `${innerWidth} × ${innerHeight}`,
+		theme: ctx.theme(),
+		langue: navigator.language || "fr-CA",
+		erreurs: o.journal.lire().map((e) => e.message).slice(-20)
+	};
+}
+/** 15 secondes au plus ; `arret` coupe l'envoi (le tiroir fermé quand même pendant l'envoi). */
+async function envoyer(url, corps, jeton, arret) {
+	const c = new AbortController();
+	const minuterie = setTimeout(() => c.abort(), 15e3);
+	const relayer = () => c.abort();
+	if (arret?.aborted) c.abort();
+	else arret?.addEventListener("abort", relayer, { once: true });
+	try {
+		let r;
+		try {
+			r = await fetch(url, {
+				method: "POST",
+				headers: {
+					"Content-Type": "application/json",
+					...jeton ? { Authorization: `Bearer ${jeton}` } : {}
+				},
+				body: JSON.stringify(corps),
+				credentials: "omit",
+				signal: c.signal
+			});
+		} catch {
+			return {
+				ok: false,
+				reseau: true,
+				statut: 0,
+				erreur: ""
+			};
+		}
+		let json = {};
+		try {
+			json = await r.json();
+		} catch {}
+		if (r.ok && typeof json.numero === "string" && /^[A-Z]{2,4}-\d+$/.test(json.numero)) return {
+			ok: true,
+			numero: json.numero
+		};
+		return {
+			ok: false,
+			reseau: false,
+			statut: r.status,
+			erreur: typeof json.erreur === "string" ? json.erreur.slice(0, 200) : ""
+		};
+	} finally {
+		clearTimeout(minuterie);
+		arret?.removeEventListener("abort", relayer);
+	}
+}
+function noterTicket(s, numero) {
+	const liste = s.lire("tickets", []);
+	if (liste.some((x) => x.numero === numero)) return;
+	liste.push({
+		numero,
+		date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
+	});
+	s.ecrire("tickets", liste.slice(-50));
+}
+/** Envoie les messages en attente, du plus ancien au plus récent, sans jeton (l'appareil peut avoir changé de main). */
+function viderFile(url, s) {
+	vidage ??= (async () => {
+		let file = purgerFile(s.lire("file", []));
+		s.ecrire("file", file);
+		while (file[0]) {
+			const r = await envoyer(url, file[0].corps, null);
+			if (r.ok) noterTicket(s, r.numero);
+			else if (r.reseau || r.statut === 429 || r.statut >= 500) break;
+			file = file.slice(1);
+			s.ecrire("file", file);
+		}
+	})().finally(() => {
+		vidage = null;
+	});
+	return vidage;
+}
+/** Réduit une image (1600 px de large au plus) et la met en WebP (JPEG là où WebP ne s'écrit pas), 600 Ko au plus. */
+async function versImage(source, largeur, hauteur, max = 6e5) {
+	if (!largeur || !hauteur) return null;
+	let echelle = Math.min(1, 1600 / largeur);
+	for (let essai = 0; essai < 4; essai++) {
+		const toile = document.createElement("canvas");
+		toile.width = Math.max(1, Math.round(largeur * echelle));
+		toile.height = Math.max(1, Math.round(hauteur * echelle));
+		const g = toile.getContext("2d");
+		if (!g) return null;
+		g.drawImage(source, 0, 0, toile.width, toile.height);
+		for (const type of ["image/webp", "image/jpeg"]) for (const q of [
+			.85,
+			.7,
+			.55
+		]) {
+			const url = toile.toDataURL(type, q);
+			if (!url.startsWith(`data:${type}`)) break;
+			if (url.length * .75 <= max) return {
+				url,
+				toile
+			};
+		}
+		echelle *= .7;
+	}
+	return null;
+}
+/** Capture de l'onglet (ordinateur) : le tiroir caché, les zones [data-prive] floutées, une seule image, puis on arrête tout.
+*  L'écran entier est refusé (« ecran ») : il peut montrer d'autres fenêtres, que le flou de l'app ne couvre pas. */
+async function capturerOnglet() {
+	const html = document.documentElement;
+	html.classList.add("nv-capture-en-cours");
+	let flux = null;
+	try {
+		flux = await navigator.mediaDevices.getDisplayMedia({
+			video: { displaySurface: "browser" },
+			audio: false,
+			preferCurrentTab: true,
+			selfBrowserSurface: "include",
+			surfaceSwitching: "exclude",
+			monitorTypeSurfaces: "exclude"
+		});
+		if (flux.getVideoTracks()[0]?.getSettings().displaySurface === "monitor") return "ecran";
+		const video = document.createElement("video");
+		video.muted = true;
+		video.playsInline = true;
+		video.srcObject = flux;
+		await video.play();
+		await attendre(400);
+		return await versImage(video, video.videoWidth, video.videoHeight);
+	} catch {
+		return null;
+	} finally {
+		flux?.getTracks().forEach((p) => p.stop());
+		html.classList.remove("nv-capture-en-cours");
+	}
+}
+async function lireFichier(f) {
+	try {
+		const image = await createImageBitmap(f);
+		return await versImage(image, image.width, image.height);
+	} catch {
+		return null;
+	}
+}
+var nouvelleCle = () => typeof crypto !== "undefined" && typeof crypto.randomUUID === "function" ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+function ouvrirSignaler(ctx, o) {
+	const t = ctx.t;
+	const d = dialogue("nv-tiroir", "nv-s-titre");
+	const peutCapturer = typeof navigator.mediaDevices?.getDisplayMedia === "function";
+	let type = brouillon?.type ?? "probleme";
+	let capture = null;
+	let jeton = null;
+	let contexte = null;
+	let envoye = false;
+	const cle = brouillon?.cle ?? nouvelleCle();
+	let envoiEnCours = null;
+	let captureEnCours = false;
+	const zone = el("textarea", { attrs: {
+		id: "nv-s-msg",
+		maxlength: 4e3,
+		rows: 4
+	} });
+	zone.value = brouillon?.message ?? "";
+	const etiquette = el("label", { attrs: { for: "nv-s-msg" } });
+	const segs = [
+		"probleme",
+		"idee",
+		"question"
+	].map((k) => el("button", {
+		attrs: {
+			type: "button",
+			"aria-pressed": "false",
+			"data-type": k
+		},
+		on: { click: () => choisirType(k) }
+	}, icone(k === "probleme" ? "bogue" : k === "idee" ? "idee" : "question"), t.types[k]));
+	const bloquant = el("input", { attrs: {
+		type: "checkbox",
+		id: "nv-s-bloquant"
+	} });
+	const ligneBloquant = el("label", {
+		classe: "nv-coche",
+		attrs: { for: "nv-s-bloquant" }
+	}, bloquant, el("span", { texte: t.bloquant }));
+	const courriel = o.signaler.courriel ? el("input", { attrs: {
+		type: "email",
+		id: "nv-s-courriel",
+		autocomplete: "email",
+		maxlength: 200,
+		inputmode: "email"
+	} }) : null;
+	const piege = el("input", {
+		classe: "nv-piege",
+		attrs: {
+			type: "text",
+			name: "site-web",
+			tabindex: "-1",
+			autocomplete: "off",
+			"aria-hidden": "true"
+		}
+	});
+	const erreur = el("p", {
+		classe: "nv-erreur",
+		attrs: {
+			role: "alert",
+			hidden: true
+		}
+	});
+	const interrupteur = el("button", {
+		classe: "nv-interrupteur",
+		attrs: {
+			type: "button",
+			role: "switch",
+			"aria-checked": "false",
+			"aria-label": t.capture
+		},
+		on: { click: () => void basculerCapture() }
+	});
+	const fichier = el("input", {
+		classe: "nv-sr",
+		attrs: {
+			type: "file",
+			accept: "image/*",
+			tabindex: "-1",
+			"aria-hidden": "true"
+		}
+	});
+	fichier.addEventListener("change", async () => {
+		const f = fichier.files?.[0];
+		fichier.value = "";
+		if (!f) return;
+		const c = await lireFichier(f);
+		montrerCapture(c);
+		if (!c) montrerErreur(t.imageIllisible);
+	});
+	const boutonImage = el("button", {
+		classe: "nv-btn nv-btn-2 nv-btn-petit",
+		attrs: { type: "button" },
+		on: { click: () => fichier.click() }
+	}, icone("image"), peutCapturer ? t.captureImage : t.captureChoisir);
+	const secours = peutCapturer ? el("div", {
+		classe: "nv-secours",
+		attrs: { hidden: true }
+	}, boutonImage) : null;
+	const apercu = el("div", {
+		classe: "nv-miniature",
+		attrs: { hidden: true }
+	});
+	const noteFlou = el("p", {
+		classe: "nv-note-flou",
+		attrs: { hidden: true }
+	}, icone("oeil"), el("span", { texte: o.signaler.noteFlou ?? t.noteFlou }));
+	const blocCapture = el("section", { classe: "nv-bloc" }, el("div", { classe: "nv-bloc-tete" }, icone(peutCapturer ? "appareil" : "image"), el("span", { texte: peutCapturer ? t.capture : t.captureImage }), el("span", { classe: "nv-droite" }, peutCapturer ? interrupteur : boutonImage, fichier)), secours, apercu, noteFlou);
+	const listeContexte = el("ul", { classe: "nv-contexte" });
+	const compteContexte = el("span", {});
+	const blocContexte = el("details", { classe: "nv-bloc" }, el("summary", { classe: "nv-bloc-tete" }, icone("bouclier"), el("span", { texte: t.contexteTitre }), el("span", { classe: "nv-droite" }, compteContexte, icone("droite", "nv-chevron"))), listeContexte);
+	const note = el("span", {
+		classe: "nv-note",
+		texte: t.noteSansNom
+	});
+	const boutonEnvoyer = el("button", {
+		classe: "nv-btn nv-btn-1",
+		attrs: { type: "button" },
+		on: { click: () => void envoyerMessage() }
+	}, icone("envoyer"), el("span", { texte: t.envoyer }));
+	const tete = () => el("header", { classe: "nv-tete" }, el("h2", {
+		attrs: { id: "nv-s-titre" },
+		texte: t.signaler
+	}), el("div", { classe: "nv-droite" }, el("button", {
+		classe: "nv-icone",
+		attrs: {
+			type: "button",
+			"aria-label": t.fermer,
+			"data-nv-fermer": ""
+		},
+		on: { click: fermerSiLibre }
+	}, icone("x"))));
+	d.append(el("div", {
+		classe: "nv-poignee",
+		attrs: { "aria-hidden": "true" }
+	}), tete(), el("div", { classe: "nv-tiroir-corps" }, el("div", {
+		classe: "nv-seg",
+		attrs: {
+			role: "group",
+			"aria-label": t.typeEtiquette
+		}
+	}, ...segs), el("div", { classe: "nv-champ" }, etiquette, el("div", { classe: "nv-zone" }, zone, o.signaler.dicter ? el("button", {
+		classe: "nv-micro",
+		attrs: {
+			type: "button",
+			"aria-label": t.dicter
+		},
+		on: { click: () => o.signaler.dicter?.(zone) }
+	}, icone("micro")) : null)), ligneBloquant, courriel ? el("div", { classe: "nv-champ" }, el("label", {
+		attrs: { for: "nv-s-courriel" },
+		texte: t.courriel
+	}), courriel, el("small", { texte: t.courrielAide })) : null, blocCapture, blocContexte, erreur, piege), el("footer", { classe: "nv-tiroir-pied" }, note, el("button", {
+		classe: "nv-btn nv-btn-2",
+		attrs: {
+			type: "button",
+			"data-nv-fermer": ""
+		},
+		on: { click: fermerSiLibre }
+	}, t.annuler), boutonEnvoyer));
+	function choisirType(k) {
+		type = k;
+		for (const b of segs) b.setAttribute("aria-pressed", String(b.dataset.type === k));
+		etiquette.textContent = t.questions[k];
+		ligneBloquant.hidden = k !== "probleme";
+	}
+	function montrerErreur(texte) {
+		erreur.replaceChildren(icone("alerte"), el("span", { texte }));
+		erreur.hidden = !texte;
+	}
+	/** onglet : la capture vient de l'écran (zones privées floutées) ; sinon c'est une image choisie, montrée telle quelle. */
+	function montrerCapture(c, refus = false, onglet = false) {
+		capture = c;
+		interrupteur.setAttribute("aria-checked", String(!!c));
+		apercu.hidden = !c;
+		noteFlou.hidden = !(c && onglet);
+		if (secours) secours.hidden = !refus;
+		apercu.replaceChildren();
+		if (c) {
+			const toile = document.createElement("canvas");
+			toile.width = 400;
+			toile.height = Math.round(400 * c.toile.height / c.toile.width);
+			toile.getContext("2d")?.drawImage(c.toile, 0, 0, toile.width, toile.height);
+			toile.setAttribute("role", "img");
+			toile.setAttribute("aria-label", onglet ? t.capture : t.captureImage);
+			apercu.append(toile, el("div", { classe: "nv-mini-actions" }, onglet ? el("button", {
+				classe: "nv-btn nv-btn-2 nv-btn-petit",
+				attrs: { type: "button" },
+				on: { click: () => void basculerCapture(true) }
+			}, t.captureRefaire) : null, el("button", {
+				classe: "nv-btn nv-btn-2 nv-btn-petit",
+				attrs: { type: "button" },
+				on: { click: () => montrerCapture(null) }
+			}, t.captureRetirer)));
+		}
+		montrerErreur(refus ? t.captureRefusee : "");
+		remplirContexte();
+	}
+	async function basculerCapture(refaire = false) {
+		if (captureEnCours) return;
+		if (capture && !refaire) return montrerCapture(null);
+		captureEnCours = true;
+		try {
+			const c = await capturerOnglet();
+			if (c === "ecran") {
+				montrerCapture(null, true, true);
+				montrerErreur(t.captureEcran);
+			} else montrerCapture(c, !c, true);
+		} finally {
+			captureEnCours = false;
+		}
+	}
+	function fermerSiLibre() {
+		if (!envoiEnCours) d.close();
+	}
+	function occupe(oui) {
+		boutonEnvoyer.disabled = oui;
+		if (oui) boutonEnvoyer.setAttribute("aria-busy", "true");
+		else boutonEnvoyer.removeAttribute("aria-busy");
+		boutonEnvoyer.lastChild.textContent = oui ? t.envoi : t.envoyer;
+		for (const b of d.querySelectorAll("[data-nv-fermer]")) b.disabled = oui;
+	}
+	function remplirContexte() {
+		if (!contexte) return;
+		const lignes = [
+			[t.ctx.app, `${ctx.nom} ${o.version}`],
+			[t.ctx.ecran, contexte.ecran || "/"],
+			[t.ctx.navigateur, `${contexte.navigateur} · ${contexte.systeme}`],
+			[t.ctx.taille, contexte.taille],
+			[t.ctx.theme, t.themes[contexte.theme]],
+			[t.ctx.erreurs, t.erreursValeur(contexte.erreurs.length)]
+		];
+		if (jeton) lignes.push([t.ctx.compte, t.compteLie]);
+		listeContexte.replaceChildren(...lignes.map(([k, v]) => el("li", {}, el("span", { texte: k }), el("span", { texte: v }))));
+		compteContexte.textContent = t.elements(lignes.length);
+		note.textContent = jeton ? t.noteCompte : t.noteSansNom;
+	}
+	async function envoyerMessage() {
+		if (envoiEnCours) return;
+		const message = zone.value.trim();
+		if (message.length < 3) {
+			montrerErreur(t.messageVide);
+			zone.focus();
+			return;
+		}
+		montrerErreur("");
+		const arret = new AbortController();
+		envoiEnCours = arret;
+		occupe(true);
+		let corps = null;
+		let r;
+		try {
+			contexte ??= await lireContexte(ctx, o);
+			corps = {
+				app: o.app,
+				cle,
+				type,
+				message: message.slice(0, 4e3),
+				bloquant: type === "probleme" && bloquant.checked,
+				capture: capture?.url ?? null,
+				contexte,
+				...courriel && courriel.value.trim() ? { courriel: courriel.value.trim().slice(0, 200) } : {},
+				piege: piege.value
+			};
+			r = await envoyer(o.signaler.url, corps, jeton, arret.signal);
+		} catch {
+			r = {
+				ok: false,
+				reseau: false,
+				statut: 0,
+				erreur: ""
+			};
+		} finally {
+			envoiEnCours = null;
+		}
+		if (!d.open) {
+			if (r.ok) {
+				noterTicket(o.stockage, r.numero);
+				brouillon = null;
+			}
+			return;
+		}
+		occupe(false);
+		if (r.ok) {
+			envoye = true;
+			noterTicket(o.stockage, r.numero);
+			return vueFinale("recu", r.numero);
+		}
+		if (r.reseau && corps) {
+			envoye = true;
+			o.stockage.ecrire("file", ajouterALaFile(o.stockage.lire("file", []), corps));
+			return vueFinale("attente");
+		}
+		montrerErreur(r.erreur || t.erreurEnvoi);
+	}
+	function vueFinale(genre, numero = "") {
+		const recu = genre === "recu";
+		const libelle = el("span", { texte: t.copier });
+		const copier = () => navigator.clipboard?.writeText(numero).then(() => {
+			libelle.textContent = t.copie;
+			setTimeout(() => libelle.textContent = t.copier, 1600);
+		}).catch(() => void 0);
+		const retour = el("button", {
+			classe: "nv-btn nv-btn-1",
+			attrs: { type: "button" },
+			on: { click: () => d.close() }
+		}, recu ? t.retourA(ctx.nom) : t.fermer);
+		d.setAttribute("aria-labelledby", "nv-s-fin");
+		d.replaceChildren(el("div", {
+			classe: "nv-poignee",
+			attrs: { "aria-hidden": "true" }
+		}), tete(), el("div", {
+			classe: `nv-recu${recu ? "" : " nv-attente"}`,
+			attrs: { role: "status" }
+		}, el("span", { classe: "nv-rond" }, icone(recu ? "coche" : "horsLigne")), el("h3", {
+			attrs: { id: "nv-s-fin" },
+			texte: recu ? t.recu : t.enAttente
+		}), recu ? el("span", {
+			classe: "nv-gros-num",
+			texte: numero
+		}) : null, el("p", { texte: recu ? t.recuTexte : t.enAttenteTexte }), recu ? el("ol", { classe: "nv-suivi" }, ...t.suivi.map((s, k) => el("li", { classe: k === 0 ? "nv-on" : "" }, el("i"), el("span", { texte: s })))) : null), el("footer", { classe: "nv-tiroir-pied" }, recu ? el("button", {
+			classe: "nv-btn nv-btn-2",
+			attrs: { type: "button" },
+			on: { click: () => void copier() }
+		}, icone("copier"), libelle) : null, retour));
+		retour.focus({ preventScroll: true });
+	}
+	d.addEventListener("cancel", (e) => {
+		if (envoiEnCours) e.preventDefault();
+	});
+	d.addEventListener("close", () => {
+		envoiEnCours?.abort();
+		brouillon = envoye || !zone.value.trim() ? null : {
+			type,
+			message: zone.value,
+			cle
+		};
+		o.surFermer?.();
+	});
+	choisirType(type);
+	lireContexte(ctx, o).then((c) => {
+		contexte = c;
+		remplirContexte();
+	});
+	Promise.resolve().then(() => o.signaler.jeton?.()).then((j) => {
+		jeton = j || null;
+		remplirContexte();
+	}).catch(() => void 0);
+	d.showModal();
+	zone.focus();
+	return { fermer: () => d.open && d.close() };
+}
+// src/lib/nouveautes/index.ts
+/** Le thème de la page : color-scheme de <html>, puis son data-theme ou sa classe, puis le système. */
+function themeDeLaPage() {
+	const html = document.documentElement;
+	const cs = getComputedStyle(html).colorScheme || "";
+	if (/dark/.test(cs) && !/light/.test(cs)) return "sombre";
+	if (/light/.test(cs) && !/dark/.test(cs)) return "clair";
+	const marque = `${html.dataset.theme ?? ""} ${html.className}`;
+	if (/\b(dark|sombre)\b/.test(marque)) return "sombre";
+	if (/\b(light|clair)\b/.test(marque)) return "clair";
+	return matchMedia("(prefers-color-scheme: dark)").matches ? "sombre" : "clair";
+}
+function demarrerNouveautes(o) {
+	const journal = demarrerJournal();
+	const stockage = creerStockage(o.app);
+	const t = fusionnerTextes(o.textes);
+	if (!o.signaler && !o.textes?.aideEtiquette) t.aideEtiquette = t.aideEtiquetteSansSignaler;
+	const adresse = new URL(o.donnees ?? "/nouveautes/nouveautes.json", location.href);
+	const route = () => o.route ? o.route() : location.pathname;
+	const enDemo = () => o.enDemo ? o.enDemo() : document.documentElement.dataset.donnees === "demo";
+	const ctx = {
+		t,
+		nom: o.nom,
+		theme: o.theme ?? themeDeLaPage,
+		image: (c) => new URL(c, adresse).href
+	};
+	let fichier = null;
+	let chargement = null;
+	let ouvert = null;
+	let enAttente = false;
+	let arrete = false;
+	let essais = 0;
+	let minuterie = 0;
+	let neuf = false;
+	let aVoir = 0;
+	let fermeMenu = 0;
+	const boutons = /* @__PURE__ */ new Set();
+	const nettoyages = [];
+	const mesTickets = () => stockage.lire("tickets", []).map((x) => x.numero);
+	const lireVu = () => stockage.lire("vu", null);
+	function charger() {
+		if (fichier) return Promise.resolve(fichier);
+		if (o.contenu !== void 0) return Promise.resolve(fichier = normaliser(o.contenu));
+		chargement ??= fetch(adresse, {
+			cache: "no-cache",
+			credentials: "same-origin",
+			signal: AbortSignal.timeout(5e3)
+		}).then((r) => r.ok ? r.json() : null).then((j) => fichier = normaliser(j)).catch(() => null).finally(() => {
+			chargement = null;
+		});
+		return chargement;
+	}
+	function marquerNeuf(v, n = 0) {
+		neuf = v;
+		aVoir = v ? n : 0;
+		for (const b of boutons) {
+			b.toggleAttribute("data-nv-neuf", v);
+			b.setAttribute("aria-label", v ? t.aideNeuf : t.aideEtiquette);
+		}
+	}
+	/** Une saisie, une fenêtre de l'app ou un de nos écrans est ouvert : on attend. */
+	function occupe() {
+		if (ouvert || o.occupe?.()) return true;
+		if (estSaisie(document.activeElement)) return true;
+		return !!document.querySelector("dialog[open]:not(.nv), [aria-modal=\"true\"]:not(.nv)");
+	}
+	function ouvrir(handle) {
+		ouvert = handle;
+	}
+	/** Un écran du module vient de se fermer : on reprend ce qui attendait. */
+	function liberer() {
+		ouvert = null;
+		if (enAttente && !arrete) {
+			enAttente = false;
+			window.setTimeout(() => void verifier(), 400);
+		}
+	}
+	function reessayer() {
+		if (essais++ >= 30) return;
+		window.clearTimeout(minuterie);
+		minuterie = window.setTimeout(() => void verifier(), 2e3);
+	}
+	async function verifier() {
+		if (arrete) return;
+		if (ouvert) {
+			enAttente = true;
+			return;
+		}
+		const vu = lireVu();
+		if (vu === o.version) return marquerNeuf(false);
+		const f = await charger();
+		if (!f || arrete) return;
+		const d = decider(f, o.version, {
+			vu,
+			mesTickets: mesTickets()
+		}, o.premiereVisite ?? "accueil");
+		if (d.genre === "rien") {
+			if (d.marquerVu) stockage.ecrire("vu", o.version);
+			return marquerNeuf(false);
+		}
+		marquerNeuf(d.genre === "nouveautes", d.genre === "nouveautes" ? Math.max(1, d.contenu.pages.length) : 0);
+		if (enDemo() || routeExclue(route(), o.routesExclues)) return;
+		if (occupe()) return reessayer();
+		essais = 0;
+		stockage.ecrire("avant", vu);
+		stockage.ecrire("vu", o.version);
+		marquerNeuf(false);
+		if (d.genre === "accueil") accueil(d.visite);
+		else montrerFenetre(d.contenu, f);
+	}
+	function montrerFenetre(contenu, f, vue = "pages") {
+		ouvrir(ouvrirFenetre(ctx, {
+			contenu,
+			fichier: f,
+			versionApp: o.version,
+			mesTickets: mesTickets(),
+			vue,
+			surMontreMoi: (ref) => void lancer(ref, true),
+			surEssayer: (r) => {
+				if (route() !== r) o.naviguer ? o.naviguer(r) : location.assign(r);
+			},
+			surFermer: liberer
+		}));
+	}
+	function accueil(visite) {
+		ouvrir(ouvrirAccueil(ctx, {
+			visite,
+			surTour: () => {
+				ouvert = null;
+				lancer(visite.id, false);
+			},
+			surPlusTard: liberer
+		}));
+	}
+	/** neuves : seulement les étapes apparues depuis la version vue avant (« Montre-moi »). */
+	async function lancer(ref, neuves) {
+		if (arrete || ouvert) return;
+		const f = await charger();
+		const avant = neuves ? stockage.lire("avant", null) : null;
+		const trouve = trouverVisite(f, ref ?? visitePourIci(f)?.id, avant);
+		if (!trouve || ouvert) return;
+		const poignee = { fermer: () => {} };
+		ouvrir(poignee);
+		const v = lancerVisite(ctx, {
+			etapes: trouve.etapes,
+			route,
+			naviguer: o.naviguer,
+			surFin: (fin) => {
+				if (fin === "fini") {
+					const faites = stockage.lire("visites", {});
+					faites[trouve.visite.id] = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+					stockage.ecrire("visites", faites);
+				}
+				if (ouvert === poignee) liberer();
+			}
+		});
+		poignee.fermer = () => v.arreter();
+	}
+	/** Plusieurs visites : celle qui commence sur la page actuelle, sinon la première. */
+	function visitePourIci(f) {
+		const visites = (f?.visites ?? []).filter((v) => v.etapes.length);
+		return visites.find((v) => v.etapes[0]?.route === route()) ?? visites[0] ?? null;
+	}
+	async function ouvrirNouveautes() {
+		if (arrete || ouvert) return;
+		const f = await charger();
+		if (!f || ouvert) return;
+		const vu = lireVu();
+		const reference = vu !== o.version ? vu : stockage.lire("avant", null);
+		const c = contenuManuel(f, o.version, reference, mesTickets());
+		if (vu !== o.version) {
+			stockage.ecrire("avant", vu);
+			stockage.ecrire("vu", o.version);
+		}
+		marquerNeuf(false);
+		montrerFenetre(c, f, c ? "pages" : "historique");
+	}
+	async function ouvrirHistorique() {
+		if (arrete || ouvert) return;
+		const f = await charger();
+		if (!f || ouvert) return;
+		montrerFenetre(contenuManuel(f, o.version, stockage.lire("avant", null), mesTickets()), f, "historique");
+	}
+	function ouvrirSignaler$1() {
+		if (arrete || ouvert || !o.signaler) return;
+		ouvrir(ouvrirSignaler(ctx, {
+			app: o.app,
+			version: o.version,
+			signaler: o.signaler,
+			route,
+			journal,
+			stockage,
+			surFermer: liberer
+		}));
+	}
+	async function basculerMenu(b) {
+		if (performance.now() - fermeMenu < 350 || arrete) return;
+		if (ouvert) return;
+		const f = await Promise.race([charger(), new Promise((ok) => setTimeout(() => ok(null), 1200))]);
+		if (ouvert) return;
+		const items = [{
+			icone: "etincelles",
+			titre: t.nouveautes,
+			sous: t.nouveautesSous(versionCourte(o.version)),
+			neuf,
+			compte: aVoir || void 0,
+			action: () => void ouvrirNouveautes()
+		}];
+		const visite = visitePourIci(f ?? fichier);
+		if (visite) items.push({
+			icone: "boussole",
+			titre: t.visite,
+			sous: t.visiteSous(visite.titre, visite.duree),
+			action: () => void lancer(visite.id, false)
+		});
+		if (o.signaler) items.push({
+			icone: "bogue",
+			titre: t.signaler,
+			sous: t.signalerSous,
+			action: ouvrirSignaler$1
+		});
+		const menu = { fermer: () => {} };
+		ouvrir(menu);
+		menu.fermer = ouvrirMenu(b, ctx, items, {
+			version: o.version,
+			surHistorique: () => void ouvrirHistorique()
+		}, () => {
+			fermeMenu = performance.now();
+			if (ouvert === menu) liberer();
+		});
+	}
+	function attacher(b) {
+		const defaire = preparerBouton(b, ctx, () => void basculerMenu(b), () => void charger());
+		boutons.add(b);
+		marquerNeuf(neuf, aVoir);
+		const fin = () => {
+			defaire();
+			boutons.delete(b);
+			const i = nettoyages.indexOf(fin);
+			if (i >= 0) nettoyages.splice(i, 1);
+		};
+		nettoyages.push(fin);
+		return fin;
+	}
+	function bouton(conteneur) {
+		const b = document.createElement("button");
+		attacher(b);
+		conteneur?.append(b);
+		return b;
+	}
+	const surEnLigne = () => {
+		if (o.signaler && !arrete) viderFile(o.signaler.url, stockage);
+	};
+	const surRetour = () => void verifier();
+	window.addEventListener("online", surEnLigne);
+	window.addEventListener("popstate", surRetour);
+	nettoyages.push(() => {
+		window.removeEventListener("online", surEnLigne);
+		window.removeEventListener("popstate", surRetour);
+	});
+	const premier = window.setTimeout(() => {
+		verifier();
+		window.setTimeout(surEnLigne, 3e3);
+	}, 600);
+	return {
+		bouton,
+		attacher,
+		verifier,
+		ouvrirNouveautes,
+		ouvrirHistorique,
+		lancerVisite: (ref) => lancer(ref, false),
+		ouvrirSignaler: ouvrirSignaler$1,
+		mesTickets,
+		arreter() {
+			arrete = true;
+			window.clearTimeout(premier);
+			window.clearTimeout(minuterie);
+			ouvert?.fermer();
+			ouvert = null;
+			journal.arreter();
+			for (const n of nettoyages.splice(0)) n();
+		}
+	};
+}
+var nouveautes_default = {
+	app: "verbe",
+	versions: [
+		{
+			"version": "0.7.0",
+			"date": "2026-12-11",
+			"resume": "Un « ? » pour les nouveautés et le tour de Verbe",
+			"pages": [{
+				"genre": "nouveau",
+				"titre": "Un « ? » en haut à droite",
+				"texte": "Il rouvre ces nouveautés, garde l’historique des versions et te fait faire le tour de Verbe en une minute.",
+				"points": ["Les nouveautés, une seule fois par version", "Le tour de Verbe, quand tu veux"],
+				"pourToi": "Tu sais toujours ce qui a changé, et où le trouver.",
+				"montreMoi": "verbe"
+			}],
+			"aussi": [{
+				"genre": "nouveau",
+				"texte": "Dans la version web, « Signaler un problème » est dans le « ? » : le texte de tes dictées est flouté sur la capture."
+			}]
+		},
+		{
+			"version": "0.6.7",
+			"date": "2026-12-08",
+			"resume": "Le texte propre ne lâche plus",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "Le texte propre ne lâche plus",
+				"texte": "Si un modèle de Groq atteint sa limite du jour ou n’existe plus, Verbe passe tout seul au suivant : ton texte propre et Réécrire continuent, et répondent plus vite."
+			}]
+		},
+		{
+			"version": "0.6.6",
+			"date": "2026-12-01",
+			"resume": "Le collage, sûr et fiable (Windows)",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "Le collage, sûr et fiable",
+				"texte": "Sur Windows, Verbe passe à un moteur Electron à jour de ses correctifs de sécurité, qui garde le collage automatique et remet ton presse-papiers comme avant."
+			}]
+		},
+		{
+			"version": "0.6.5",
+			"date": "2026-12-01",
+			"resume": "Plus sûr, partout",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "Plus sûr, partout",
+				"texte": "Seuls les scripts de Verbe peuvent s’exécuter dans la page, et elle ne parle qu’au service de transcription que tu as choisi. L’app Windows passe à un moteur Electron récent."
+			}]
+		},
+		{
+			"version": "0.6.4",
+			"date": "2026-11-25",
+			"resume": "La bulle ne bloque plus (Windows)",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "La bulle ne bloque plus",
+				"texte": "Sur Windows, le bouton Terminer de la bulle répond toujours, même après un gel de l’ordi. Pendant l’écoute, l’icône près de l’horloge propose aussi Terminer et Annuler."
+			}]
+		},
+		{
+			"version": "0.6.3",
+			"date": "2026-11-25",
+			"resume": "Ce qu’il te reste, plus clair",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "Ce qu’il te reste, plus clair",
+				"texte": "Le temps de Groq ne revient pas d’un coup à minuit : chaque dictée te revient 24 h plus tard. Réglages › Transcription montre ce que tu as utilisé et quand ton temps revient."
+			}]
+		},
+		{
+			"version": "0.6.2",
+			"date": "2026-11-24",
+			"resume": "Verbe s’installe sur ton téléphone",
+			"pages": [{
+				"genre": "nouveau",
+				"titre": "Verbe s’installe sur ton téléphone",
+				"texte": "Dans la version web, Réglages › Général › Installer : une icône sur l’écran d’accueil, Verbe en plein écran, et il s’ouvre même sans réseau."
+			}]
+		},
+		{
+			"version": "0.6.1",
+			"date": "2026-11-24",
+			"resume": "L’historique toujours à jour (Windows)",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "L’historique toujours à jour",
+				"texte": "Sur Windows, une dictée faite juste après l’ouverture de Verbe apparaît maintenant à coup sûr dans l’historique de la fenêtre."
+			}]
+		},
+		{
+			"version": "0.6.0",
+			"date": "2026-11-24",
+			"resume": "Des transcriptions plus propres",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "Des transcriptions plus propres",
+				"texte": "Quand Whisper invente « Sous-titres réalisés par Amara.org » sur un silence, Verbe retire maintenant la phrase en entier."
+			}]
+		},
+		{
+			"version": "0.5.3",
+			"date": "2026-11-24",
+			"resume": "La bulle descend (Windows)",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "La bulle descend",
+				"texte": "Sur Windows, en bas, elle se pose juste au-dessus de la barre des tâches, plus loin de ce que tu écris."
+			}]
+		},
+		{
+			"version": "0.5.2",
+			"date": "2026-11-24",
+			"resume": "La même voix partout, des mises à jour qui se voient (Windows)",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "La même voix partout",
+				"texte": "Sur Windows, pendant la dictée, la fenêtre de Verbe montre la même pastille que la bulle, à la place du micro."
+			}, {
+				"genre": "nouveau",
+				"titre": "Des mises à jour qui se voient",
+				"texte": "Sur Windows, Verbe cherche les nouvelles versions tout seul. Quand l’une est prête, un point rouge s’allume sur Réglages ; à l’installation, il te prévient et se rouvre."
+			}]
+		},
+		{
+			"version": "0.5.1",
+			"date": "2026-11-24",
+			"resume": "Ta dictée reste dans le presse-papiers (Windows)",
+			"pages": [{
+				"genre": "nouveau",
+				"titre": "Ta dictée reste dans le presse-papiers",
+				"texte": "Sur Windows, collée au mauvais endroit ? Clique où tu veux et fais Ctrl + V. Et Ctrl + Maj + 9 recolle la dernière dictée."
+			}, {
+				"genre": "ameliore",
+				"titre": "Une bulle plus fine",
+				"texte": "Sur Windows, la bulle est un tiers plus mince, le même style : elle se fait discrète pendant que tu parles."
+			}]
+		}
+	],
+	visites: [{
+		"id": "verbe",
+		"titre": "Le tour de Verbe",
+		"duree": "1 minute",
+		"etapes": [
+			{
+				"id": "micro",
+				"route": "/dicter",
+				"cible": "micro",
+				"titre": "Parle, c’est écrit",
+				"texte": "Appuie sur le micro, parle, puis appuie encore : ton texte est écrit. Ton raccourci fait la même chose sans chercher le bouton."
+			},
+			{
+				"id": "derniere",
+				"route": "/dicter",
+				"cible": "derniere",
+				"titre": "Ta dernière dictée",
+				"texte": "Elle s’affiche ici. Copie-la, ou « Nettoyer » enlève les « euh » et les répétitions."
+			},
+			{
+				"id": "historique",
+				"route": "/historique",
+				"cible": "nav-historique",
+				"titre": "L’historique",
+				"texte": "Toutes tes dictées, avec la recherche. Elles restent sur cet appareil."
+			},
+			{
+				"id": "reglages",
+				"route": "/reglages",
+				"cible": "nav-reglages",
+				"titre": "Les réglages",
+				"texte": "Le service de transcription et ta clé, le micro, le raccourci, et tes mots : les noms que Verbe doit bien écrire."
+			},
+			{
+				"id": "aide",
+				"cible": "aide",
+				"titre": "Une question ?",
+				"texte": "Ce « ? » rouvre ce tour et les nouveautés."
+			}
+		]
+	}]
+};
+// src/lib/aide-verbe.ts
+/** La porte d'entrée des tickets du portail. Elle n'accepte que la page web de Verbe (pas encore l'app Windows). */
+var TICKETS = "https://mprlnedrtwhiikedyzjm.supabase.co/functions/v1/tickets";
+/** Avant ce module, Verbe notait la dernière version vue sous « verbe.nouveautes » : on la reprend une fois. */
+function reprendreAncienneMemoire(zone) {
+	try {
+		const ancienne = zone.getItem("verbe.nouveautes");
+		if (ancienne && !zone.getItem("verbe.nv.vu")) zone.setItem("verbe.nv.vu", JSON.stringify(ancienne));
+	} catch {}
+}
+/** « #reglages/general » → « /reglages » : la route que la visite connaît. */
+function routeDeVerbe(hash) {
+	return `/${hash.replace(/^#/, "").split("/")[0] || "dicter"}`;
+}
+function demarrerAideVerbe(o) {
+	reprendreAncienneMemoire(localStorage);
+	return demarrerNouveautes({
+		app: "verbe",
+		nom: "Verbe",
+		version: o.version,
+		donnees: "./nouveautes/nouveautes.json",
+		contenu: nouveautes_default,
+		route: () => routeDeVerbe(location.hash),
+		naviguer: (r) => {
+			location.hash = r.replace(/^\//, "");
+		},
+		premiereVisite: o.dejaUtilise ? "nouveautes" : o.bureau ? "rien" : "accueil",
+		occupe: o.occupe,
+		...o.bureau ? {} : { signaler: {
+			url: TICKETS,
+			noteFlou: "Le texte de tes dictées et tes mots sont floutés."
+		} }
+	});
+}
 // src/lib/modeles.ts
 /** Ce qui n'est pas un modèle de texte (voix, image, filtres, recherche…), quel que soit le fournisseur. */
 var PAS_DU_TEXTE = /whisper|tts|guard|audio|transcribe|embed|moderation|image|vision|realtime|search|orpheus|playai|compound|ocr/i;
@@ -4966,197 +7416,14 @@ function wireUpdates() {
 	$("#maj-verifier").addEventListener("click", () => Desktop.checkUpdate().then(render));
 	$("#maj-redemarrer").addEventListener("click", () => Desktop.installUpdate());
 }
-var VERSION = "0.6.7";
-var pourIci = (n) => Desktop ? !n.web : !n.desk;
-var NOUVEAUTES = [
-	{
-		v: "0.6.7",
-		icon: "sparkles",
-		title: "Le texte propre ne lâche plus",
-		text: "Si un modèle de Groq atteint sa limite du jour ou n’existe plus, Verbe passe tout seul au suivant : ton texte propre et Réécrire continuent, et répondent plus vite."
-	},
-	{
-		v: "0.6.6",
-		icon: "circleCheck",
-		desk: true,
-		title: "Le collage, sûr et fiable",
-		text: "Verbe passe à un moteur Electron à jour de ses correctifs de sécurité, qui garde le collage automatique et remet ton presse-papiers comme avant."
-	},
-	{
-		v: "0.6.5",
-		icon: "shield",
-		title: "Plus sûr, partout",
-		text: "Seuls les scripts de Verbe peuvent s’exécuter dans la page, et elle ne parle qu’au service de transcription que tu as choisi. L’app Windows passe à un moteur Electron récent, avec ses correctifs de sécurité."
-	},
-	{
-		v: "0.6.4",
-		icon: "circleCheck",
-		desk: true,
-		title: "La bulle ne bloque plus",
-		text: "Le bouton Terminer de la bulle répond toujours, même après un gel de l’ordi. Pendant l’écoute, l’icône près de l’horloge propose aussi Terminer et Annuler."
-	},
-	{
-		v: "0.6.3",
-		icon: "clock",
-		title: "Ce qu’il te reste, plus clair",
-		text: "Le temps de Groq ne revient pas d’un coup à minuit : chaque dictée te revient 24 h plus tard. Réglages › Transcription montre ce que tu as utilisé et quand ton temps revient."
-	},
-	{
-		v: "0.6.2",
-		icon: "download",
-		web: true,
-		title: "Verbe s’installe sur ton téléphone",
-		text: "Réglages › Général › Installer : une icône sur l’écran d’accueil, Verbe en plein écran, et il s’ouvre même sans réseau."
-	},
-	{
-		v: "0.6.1",
-		icon: "history",
-		desk: true,
-		title: "L’historique toujours à jour",
-		text: "Une dictée faite juste après l’ouverture de Verbe apparaît maintenant à coup sûr dans l’historique de la fenêtre."
-	},
-	{
-		v: "0.6.0",
-		icon: "sparkles",
-		title: "Des transcriptions plus propres",
-		text: "Quand Whisper invente « Sous-titres réalisés par Amara.org » sur un silence, Verbe retire maintenant la phrase en entier."
-	},
-	{
-		v: "0.5.3",
-		icon: "mic",
-		desk: true,
-		title: "La bulle descend",
-		text: "En bas, elle se pose juste au-dessus de la barre des tâches, plus loin de ce que tu écris."
-	},
-	{
-		v: "0.5.2",
-		icon: "audioLines",
-		desk: true,
-		title: "La même voix partout",
-		text: "Pendant la dictée, la fenêtre de Verbe montre la même pastille que la bulle, à la place du micro."
-	},
-	{
-		v: "0.5.2",
-		icon: "download",
-		desk: true,
-		title: "Des mises à jour qui se voient",
-		text: "Verbe cherche les nouvelles versions tout seul. Quand l’une est prête, un point rouge s’allume sur Réglages ; à l’installation, il te prévient et se rouvre tout seul."
-	},
-	{
-		v: "0.5.1",
-		icon: "copy",
-		desk: true,
-		title: "Ta dictée reste dans le presse-papiers",
-		text: "Collée au mauvais endroit ? Clique où tu veux et fais Ctrl + V. Et Ctrl + Maj + 9 recolle la dernière dictée."
-	},
-	{
-		v: "0.5.1",
-		icon: "mic",
-		desk: true,
-		title: "Une bulle plus fine",
-		text: "Un tiers plus mince, le même style : elle se fait discrète pendant que tu parles."
-	}
-];
+var VERSION = "0.7.0";
 var DEJA_LA = (() => {
 	try {
-		return !!localStorage.getItem("verbe.reglages.v1");
+		return !!localStorage.getItem("verbe.reglages.v1") || !!localStorage.getItem("verbe.nouveautes");
 	} catch (e) {
 		return false;
 	}
 })();
-var News = {
-	key: "verbe.nouveautes",
-	seen() {
-		try {
-			return localStorage.getItem(this.key);
-		} catch (e) {
-			return VERSION;
-		}
-	},
-	mark() {
-		try {
-			localStorage.setItem(this.key, VERSION);
-		} catch (e) {}
-	},
-	since(after) {
-		return NOUVEAUTES.filter((n) => cmpVer(n.v, after) > 0 && cmpVer(n.v, VERSION) <= 0 && pourIci(n));
-	},
-	pending() {
-		if (IS_BUBBLE) return [];
-		let vu = this.seen();
-		if (!vu) {
-			if (!DEJA_LA) {
-				this.mark();
-				return [];
-			}
-			vu = "0.5.0";
-		}
-		const list = this.since(vu);
-		if (!list.length) this.mark();
-		return list;
-	},
-	open(list = NOUVEAUTES.filter((n) => n.v === VERSION && pourIci(n))) {
-		if (!list.length || $("#news")) return;
-		let i = 0;
-		const wrap = document.createElement("div");
-		wrap.className = "modal-wrap";
-		wrap.id = "news";
-		wrap.innerHTML = `<div class="modal news" role="dialog" aria-modal="true" aria-labelledby="news-title">
-      <div class="news-art" aria-hidden="true"><span class="news-ver">Verbe ${VERSION}</span><span class="news-ic"></span></div>
-      <div class="news-body">
-        <div class="news-step"><p class="news-kick"></p><h2 id="news-title"></h2><p class="news-txt"></p></div>
-        <div class="news-dots" aria-hidden="true">${list.map(() => "<i></i>").join("")}</div>
-        <div class="news-actions"><button class="btn btn-2 btn-sm" type="button" data-n="skip">Passer</button><button class="btn btn-1" type="button" data-n="next"></button></div>
-      </div></div>`;
-		const step = wrap.querySelector(".news-body > div"), next = wrap.querySelector("[data-n=\"next\"]");
-		const show = () => {
-			const n = list[i], last = i === list.length - 1;
-			wrap.querySelector(".news-ic").innerHTML = icon(n.icon, 52);
-			wrap.querySelector(".news-kick").textContent = list.length > 1 ? `Nouveau dans Verbe ${VERSION} · ${i + 1} / ${list.length}` : `Nouveau dans Verbe ${VERSION}`;
-			wrap.querySelector("#news-title").textContent = n.title;
-			wrap.querySelector(".news-txt").textContent = n.text;
-			wrap.querySelectorAll(".news-dots i").forEach((d, k) => d.classList.toggle("on", k === i));
-			next.textContent = last ? "C’est parti" : "Suivant";
-			wrap.querySelector("[data-n=\"skip\"]").style.visibility = last ? "hidden" : "";
-			step.classList.remove("news-step");
-			step.offsetWidth;
-			step.classList.add("news-step");
-		};
-		const close = () => {
-			this.mark();
-			wrap.remove();
-			document.removeEventListener("keydown", onKey, true);
-			this.back?.focus?.();
-		};
-		const onKey = (e) => {
-			if (e.key === "Escape") {
-				e.preventDefault();
-				e.stopPropagation();
-				close();
-			} else if (e.key === "ArrowRight" && i < list.length - 1) {
-				i++;
-				show();
-			} else if (e.key === "ArrowLeft" && i > 0) {
-				i--;
-				show();
-			}
-		};
-		wrap.addEventListener("click", (e) => {
-			if (e.target === wrap) return close();
-			const b = e.target.closest("[data-n]");
-			if (!b) return;
-			if (b.dataset.n === "skip" || i === list.length - 1) return close();
-			i++;
-			show();
-			next.focus();
-		});
-		document.addEventListener("keydown", onKey, true);
-		this.back = document.activeElement;
-		document.body.appendChild(wrap);
-		show();
-		next.focus();
-	}
-};
 function init() {
 	Settings.load();
 	hydrateIcons();
@@ -5170,10 +7437,18 @@ function init() {
 	App.setState("idle");
 	$("#app-version").textContent = VERSION;
 	installable();
-	$("#btn-news").addEventListener("click", () => News.open());
-	$("#news-link").hidden = !NOUVEAUTES.some((n) => n.v === VERSION && pourIci(n));
-	const nouveau = News.pending();
-	if (nouveau.length) setTimeout(() => News.open(nouveau), 600);
+	const aide = IS_BUBBLE ? null : demarrerAideVerbe({
+		version: VERSION,
+		bureau: !!Desktop,
+		dejaUtilise: DEJA_LA,
+		occupe: () => App.state !== "idle"
+	});
+	if (aide) {
+		aide.attacher($("#coin-aide"));
+		$("#btn-news").addEventListener("click", () => aide.ouvrirNouveautes());
+	}
+	$("#coin-aide").hidden = !aide;
+	$("#news-link").hidden = !aide;
 	UI.renderShortcut();
 	UI.renderChips();
 	UI.renderLast();
@@ -5210,8 +7485,7 @@ function init() {
 		TRIM
 	});
 	Object.assign(window.Verbe, {
-		News,
-		NOUVEAUTES,
+		aide,
 		VERSION,
 		loadHistory
 	});
@@ -5435,6 +7709,335 @@ main {
 /* Historique et Réglages : le contenu s'efface en douceur sous le micro flottant */
 
 .foot { margin: 8px 0 0; text-align: center; color: var(--muted); font-size: 14px; }
+/* Module « nouveautes » de l'atelier : le style. Toutes les classes commencent par nv-, et le module ne lit que des --nv-*.
+   Chaque app relie UNE fois les --nv-* à ses jetons (voir branchement-cuivre.css, branchement-terre-cuite.css).
+   Sans branchement, le module garde le cuivre ci-dessous (valeurs par défaut, priorité nulle). */
+
+:where(:root) {
+  --nv-fond: #FAF7F3; --nv-surface: #FFFFFF; --nv-surface-2: #F3EEE8;
+  --nv-texte: #1C1714; --nv-texte-2: #4A403A; --nv-doux: #74685F; --nv-bord: rgba(28, 23, 20, .09);
+  --nv-accent: #B65F27; --nv-accent-fort: #8A4418; --nv-accent-doux: #F6E8DE; --nv-accent-texte: #8A4418; --nv-sur-accent: #FFFFFF;
+  --nv-focus: #B65F27; --nv-ok-fond: rgba(24, 196, 128, .13); --nv-ok: #0B7A52; --nv-attention-fond: rgba(255, 170, 0, .17); --nv-attention: #855300;
+  --nv-rayon: 18px; --nv-rayon-moyen: 12px; --nv-rayon-petit: 8px;
+  --nv-ombre: 0 24px 60px rgba(60, 30, 10, .18), 0 2px 8px rgba(60, 30, 10, .06); --nv-voile: rgba(28, 18, 12, .42);
+  --nv-police: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --nv-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :where(:root) {
+    --nv-fond: #100C0A; --nv-surface: #231B16; --nv-surface-2: #2C231D;
+    --nv-texte: #F4EEE9; --nv-texte-2: #D8CDC4; --nv-doux: #A59589; --nv-bord: rgba(255, 255, 255, .08);
+    --nv-accent-doux: rgba(182, 95, 39, .22); --nv-accent-texte: #F0BC8E; --nv-focus: #E0904F;
+    --nv-ok-fond: rgba(24, 196, 128, .16); --nv-ok: #5FE8B0; --nv-attention-fond: rgba(255, 170, 0, .16); --nv-attention: #FFD36E;
+    --nv-ombre: 0 24px 60px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3); --nv-voile: rgba(0, 0, 0, .58);
+  }
+}
+
+/* ---------- Base ---------- */
+.nv { --nv-duree: 200ms; --nv-ease: cubic-bezier(.16, 1, .3, 1); font-family: var(--nv-police); font-size: 14px; line-height: 1.45; color: var(--nv-texte); -webkit-font-smoothing: antialiased; text-align: left; letter-spacing: normal; }
+:where(.nv), :where(.nv) *, :where(.nv) *::before, :where(.nv) *::after { box-sizing: border-box; }
+:where(.nv) :where(h2, h3, h4, p, ul, ol, figure) { margin: 0; padding: 0; }
+:where(.nv) :where(ul, ol) { list-style: none; }
+:where(.nv) :where(button) { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; }
+:where(.nv) :where(button:disabled) { cursor: default; opacity: .6; }
+.nv :focus-visible, .nv-aide-btn:focus-visible { outline: 2px solid var(--nv-focus); outline-offset: 2px; }
+.nv-i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.nv-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
+.nv [hidden] { display: none !important; }
+@keyframes nvApparait { from { opacity: 0; } }
+@keyframes nvMonte { from { opacity: 0; transform: translateY(10px) scale(.985); } }
+@keyframes nvGlisse { from { opacity: 0; transform: translateX(24px); } }
+@keyframes nvEntre { from { opacity: 0; transform: translateX(10px); } }
+@keyframes nvPouls { 50% { box-shadow: 0 0 0 2px var(--nv-accent), 0 0 0 11px color-mix(in srgb, var(--nv-accent) 12%, transparent); } }
+@keyframes nvRespire { 50% { opacity: .5; } }
+
+/* ---------- Boutons ---------- */
+.nv-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 40px; padding: 0 18px; border-radius: 999px; font-weight: 600; white-space: nowrap; transition: background var(--nv-duree), border-color var(--nv-duree), transform var(--nv-duree); }
+.nv-btn:active { transform: scale(.98); }
+.nv-btn-1 { background: var(--nv-accent); color: var(--nv-sur-accent); }
+.nv-btn-1:hover { background: var(--nv-accent-fort); }
+.nv-btn-2 { background: var(--nv-surface); border: 1px solid var(--nv-bord); color: var(--nv-texte); }
+.nv-btn-2:hover { border-color: var(--nv-accent); }
+.nv-btn-2 .nv-i { color: var(--nv-accent); }
+.nv-btn-petit { height: 32px; padding: 0 12px; font-size: 13px; }
+.nv-btn-carre { width: 36px; padding: 0; }
+.nv-lien { color: var(--nv-accent-texte); font-weight: 600; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 6px; }
+.nv-lien:hover { text-decoration: underline; text-underline-offset: 3px; }
+.nv-icone { width: 36px; height: 36px; border-radius: 999px; display: grid; place-items: center; color: var(--nv-doux); flex: none; }
+.nv-icone:hover { background: var(--nv-surface-2); color: var(--nv-texte); }
+.nv-icone-petite { width: 28px; height: 28px; margin: -6px -6px 0 0; }
+.nv-puce { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px; border-radius: 999px; background: var(--nv-accent-doux); color: var(--nv-accent-texte); font-weight: 600; font-size: 12.5px; white-space: nowrap; }
+.nv-puce .nv-i { width: 14px; height: 14px; }
+.nv-signale { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--nv-accent-doux); color: var(--nv-accent-texte); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.nv-signale .nv-i { width: 13px; height: 13px; }
+.nv-num { font-family: var(--nv-mono); font-weight: 600; letter-spacing: .02em; }
+
+/* ---------- Bouton d'aide (dans l'en-tête de l'app) ---------- */
+.nv-aide-btn { position: relative; width: var(--nv-aide-taille, 36px); height: var(--nv-aide-taille, 36px); border-radius: 999px; display: inline-grid; place-items: center; color: var(--nv-texte-2); border: 1px solid var(--nv-bord); background: var(--nv-surface); cursor: pointer; padding: 0; flex: none; }
+.nv-aide-btn:hover { color: var(--nv-accent-texte); border-color: var(--nv-accent); }
+.nv-aide-btn[aria-expanded="true"] { color: var(--nv-accent-texte); border-color: var(--nv-accent); background: var(--nv-accent-doux); }
+.nv-aide-btn > svg { width: 18px; height: 18px; }
+/* Au doigt : une cible d'au moins 44 px. */
+@media (pointer: coarse) { .nv-aide-btn { min-width: 44px; min-height: 44px; } }
+.nv-aide-btn[data-nv-neuf]::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--nv-accent); box-shadow: 0 0 0 2px var(--nv-surface); }
+
+/* ---------- Menu d'aide (couche du dessus, popover) ---------- */
+.nv-menu { position: fixed; inset: auto; margin: 0; width: 340px; max-width: calc(100vw - 16px); background: var(--nv-surface); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 8px; overflow: visible; }
+.nv-menu:popover-open, .nv-menu.nv-sans-couche { animation: nvMonte var(--nv-duree) var(--nv-ease); }
+.nv-menu-item { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 10px; border-radius: var(--nv-rayon-moyen); }
+.nv-menu-item:hover, .nv-menu-item:focus-visible { background: var(--nv-surface-2); }
+.nv-tuile { width: 38px; height: 38px; border-radius: var(--nv-rayon-moyen); display: grid; place-items: center; background: var(--nv-surface-2); color: var(--nv-texte-2); flex: none; }
+.nv-menu-item.nv-neuf .nv-tuile { background: var(--nv-accent-doux); color: var(--nv-accent-texte); }
+.nv-menu-texte { min-width: 0; }
+.nv-menu-item b { display: block; font-weight: 600; }
+.nv-menu-item small { display: block; color: var(--nv-doux); font-size: 12.5px; }
+.nv-compte { margin-left: auto; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: var(--nv-accent); color: var(--nv-sur-accent); font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+.nv-menu-pied { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 4px; padding: 6px 4px 0 10px; border-top: 1px solid var(--nv-bord); font-size: 12.5px; color: var(--nv-doux); font-variant-numeric: tabular-nums; }
+.nv-menu-pied button { color: var(--nv-accent-texte); font-weight: 600; min-height: 32px; padding: 0 6px; border-radius: 8px; }
+
+/* ---------- Fenêtres modales (<dialog>) ---------- */
+dialog.nv { padding: 0; margin: auto; max-width: none; max-height: none; background: var(--nv-surface); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); overflow: hidden; }
+dialog.nv::backdrop { background: var(--nv-voile, rgba(28, 18, 12, .42)); animation: nvApparait var(--nv-duree, 200ms); }
+
+/* ---------- Fenêtre des nouveautés ---------- */
+dialog.nv-fenetre { width: min(1000px, calc(100vw - 48px)); height: min(620px, calc(100dvh - 40px)); }
+dialog.nv-fenetre[open] { display: flex; flex-direction: column; animation: nvMonte 260ms var(--nv-ease); }
+.nv-tete { display: flex; align-items: center; gap: 12px; padding: 14px 14px 14px 22px; border-bottom: 1px solid var(--nv-bord); flex: none; }
+.nv-tete h2 { font-size: 15px; font-weight: 600; color: var(--nv-texte-2); }
+.nv-droite { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.nv-corps { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr); gap: 28px; padding: 22px 26px 20px 22px; min-height: 0; flex: 1; overflow: auto; align-items: center; touch-action: pan-y; }
+.nv-corps.nv-sans-image { grid-template-columns: minmax(0, 560px); justify-content: center; }
+.nv-entre { animation: nvEntre var(--nv-duree) var(--nv-ease); }
+.nv-capture { position: relative; border-radius: var(--nv-rayon-moyen); background: var(--nv-surface-2); border: 1px solid var(--nv-bord); aspect-ratio: 16 / 10; overflow: hidden; width: 100%; max-height: calc(100dvh - 210px); }
+.nv-capture img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top center; }
+.nv-image-absente { height: 100%; display: grid; place-content: center; justify-items: center; gap: 8px; color: var(--nv-doux); font-size: 13px; }
+.nv-agrandir { position: absolute; right: 10px; bottom: 10px; height: 32px; padding: 0 10px; border-radius: 999px; background: var(--nv-surface); border: 1px solid var(--nv-bord); display: flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; color: var(--nv-texte-2); box-shadow: 0 4px 14px color-mix(in srgb, var(--nv-texte) 10%, transparent); }
+.nv-agrandir .nv-i { width: 14px; height: 14px; }
+.nv-texte { display: flex; flex-direction: column; min-height: 0; }
+.nv-etape { font-size: 12.5px; font-weight: 600; color: var(--nv-doux); display: flex; align-items: center; gap: 6px; }
+.nv-type { color: var(--nv-accent-texte); }
+.nv-texte h3 { font-size: 24px; line-height: 1.2; letter-spacing: -.02em; font-weight: 700; margin-top: 8px; text-wrap: balance; }
+.nv-desc { font-size: 15px; color: var(--nv-texte-2); margin-top: 10px; line-height: 1.5; }
+.nv-points { margin-top: 14px; display: grid; gap: 8px; }
+.nv-points li { display: flex; gap: 10px; align-items: flex-start; color: var(--nv-texte-2); }
+.nv-points .nv-i { margin-top: 1px; color: var(--nv-accent); }
+.nv-pourtoi { margin-top: 16px; padding: 10px 12px; border-radius: var(--nv-rayon-moyen); background: var(--nv-surface-2); font-size: 13.5px; color: var(--nv-texte-2); }
+.nv-pourtoi b { color: var(--nv-texte); }
+.nv-actions { display: flex; gap: 6px; margin-top: 18px; align-items: center; flex-wrap: wrap; }
+.nv-pied { display: flex; align-items: center; gap: 16px; padding: 14px 18px 14px 22px; border-top: 1px solid var(--nv-bord); flex: none; }
+.nv-progres { display: flex; gap: 6px; }
+.nv-progres i { width: 28px; height: 5px; border-radius: 9px; background: var(--nv-bord); transition: background var(--nv-duree); }
+.nv-progres i.nv-on { background: var(--nv-accent); }
+.nv-progres i.nv-fait { background: color-mix(in srgb, var(--nv-accent) 40%, transparent); }
+.nv-compteur { font-size: 12.5px; color: var(--nv-doux); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.nv-pied .nv-droite { gap: 8px; }
+.nv-clavier { font-size: 12px; color: var(--nv-doux); display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.nv-clavier kbd { font-family: var(--nv-police); border: 1px solid var(--nv-bord); border-radius: 5px; padding: 0 5px; font-size: 11px; }
+
+/* Page « Et aussi » */
+.nv-aussi { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; padding: 22px 26px; flex: 1; min-height: 0; overflow: auto; align-content: safe center; }
+.nv-aussi.nv-aussi-un { grid-template-columns: minmax(0, 620px); justify-content: center; }
+.nv-aussi h3 { font-size: 20px; letter-spacing: -.015em; font-weight: 700; }
+.nv-sous { color: var(--nv-doux); margin-top: 2px; }
+.nv-liste { margin-top: 14px; display: grid; gap: 2px; }
+.nv-liste li { display: flex; gap: 12px; align-items: flex-start; padding: 11px 12px; border-radius: var(--nv-rayon-moyen); }
+.nv-liste li.nv-toi { background: var(--nv-accent-doux); }
+.nv-ic { width: 28px; height: 28px; border-radius: var(--nv-rayon-petit); display: grid; place-items: center; background: var(--nv-surface-2); color: var(--nv-texte-2); flex: none; }
+.nv-liste li.nv-toi .nv-ic { background: var(--nv-surface); color: var(--nv-accent-texte); }
+.nv-ic .nv-i { width: 15px; height: 15px; }
+.nv-liste p { color: var(--nv-texte-2); }
+.nv-meta { display: flex; gap: 8px; align-items: center; margin-top: 5px; flex-wrap: wrap; }
+.nv-version { font-family: var(--nv-mono); font-size: 12px; font-weight: 600; color: var(--nv-texte); background: var(--nv-surface-2); border-radius: 6px; padding: 1px 7px; }
+.nv-date { font-size: 12px; color: var(--nv-doux); }
+.nv-aussi .nv-lien { margin-top: 6px; }
+
+/* Toutes les versions */
+.nv-histo { flex: 1; min-height: 0; overflow: auto; padding: 8px 26px 22px 22px; }
+.nv-histo-v { display: grid; grid-template-columns: 150px 1fr; gap: 22px; padding: 18px 0; border-top: 1px solid var(--nv-bord); }
+.nv-histo-v:first-child { border-top: 0; }
+.nv-g b { font-family: var(--nv-mono); font-size: 15px; }
+.nv-g div { font-size: 12.5px; color: var(--nv-doux); margin-top: 2px; }
+.nv-g .nv-puce { margin-top: 8px; }
+.nv-histo-v h4 { font-size: 15.5px; font-weight: 650; letter-spacing: -.01em; }
+.nv-histo-v ul { margin-top: 8px; display: grid; gap: 7px; }
+.nv-histo-v li { display: flex; gap: 10px; align-items: center; color: var(--nv-texte-2); flex-wrap: wrap; }
+.nv-tag { font-size: 11.5px; font-weight: 600; border-radius: 6px; padding: 1px 7px; flex: none; width: 76px; text-align: center; }
+.nv-tag-nouveau { background: var(--nv-accent-doux); color: var(--nv-accent-texte); }
+.nv-tag-ameliore { background: var(--nv-surface-2); color: var(--nv-texte-2); }
+.nv-tag-corrige { background: var(--nv-ok-fond); color: var(--nv-ok); }
+.nv-histo-v .nv-lien { min-height: 0; padding: 0; margin-top: 10px; font-size: 13px; }
+
+/* Image en grand */
+dialog.nv-loupe { width: auto; height: auto; max-width: 96vw; max-height: 94dvh; background: var(--nv-surface); padding: 0; }
+dialog.nv-loupe[open] { display: block; animation: nvMonte var(--nv-duree) var(--nv-ease); }
+.nv-loupe img { display: block; max-width: 96vw; max-height: 94dvh; width: auto; height: auto; cursor: zoom-out; }
+.nv-loupe-fermer { position: absolute; top: 10px; right: 10px; background: var(--nv-surface); border: 1px solid var(--nv-bord); }
+
+/* Accueil d'une nouvelle personne */
+dialog.nv-accueil { width: min(440px, calc(100vw - 32px)); padding: 26px 26px 22px; text-align: center; }
+dialog.nv-accueil[open] { display: flex; flex-direction: column; align-items: center; animation: nvMonte 260ms var(--nv-ease); }
+.nv-accueil-tuile { width: 56px; height: 56px; border-radius: var(--nv-rayon-moyen); display: grid; place-items: center; background: var(--nv-accent-doux); color: var(--nv-accent-texte); }
+.nv-accueil-tuile .nv-i { width: 26px; height: 26px; }
+.nv-accueil h2 { font-size: 21px; font-weight: 700; letter-spacing: -.015em; margin-top: 14px; text-align: center; }
+.nv-accueil p { color: var(--nv-texte-2); margin-top: 6px; text-align: center; }
+.nv-accueil-actions { display: flex; gap: 8px; margin-top: 20px; width: 100%; justify-content: center; }
+
+/* ---------- Visite guidée (couche du dessus, popover) ---------- */
+.nv-visite { position: fixed; inset: 0; width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; pointer-events: none; color: var(--nv-texte); }
+.nv-masque { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.nv-masque path { fill: var(--nv-voile); pointer-events: auto; }
+.nv-anneau { position: fixed; border-radius: var(--nv-rayon-moyen); box-shadow: 0 0 0 2px var(--nv-accent), 0 0 0 7px color-mix(in srgb, var(--nv-accent) 28%, transparent); pointer-events: none; animation: nvPouls 2.2s var(--nv-ease) infinite; }
+.nv-bulle { position: fixed; left: 0; top: 0; width: 360px; max-width: calc(100vw - 24px); background: var(--nv-surface); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 16px 16px 12px; pointer-events: auto; }
+.nv-bulle.nv-entre { animation: nvMonte var(--nv-duree) var(--nv-ease); }
+.nv-bulle-fleche { position: absolute; width: 14px; height: 14px; background: var(--nv-surface); border-left: 1px solid var(--nv-bord); border-top: 1px solid var(--nv-bord); }
+.nv-bulle-fleche[data-cote="bas"] { top: -8px; transform: rotate(45deg); }
+.nv-bulle-fleche[data-cote="haut"] { bottom: -8px; transform: rotate(225deg); }
+.nv-bulle-fleche[data-cote="droite"] { left: -8px; transform: rotate(-45deg); }
+.nv-bulle-fleche[data-cote="gauche"] { right: -8px; transform: rotate(135deg); }
+.nv-bulle .nv-etape { justify-content: space-between; }
+.nv-bulle h3 { font-size: 17px; font-weight: 700; letter-spacing: -.01em; margin-top: 6px; }
+.nv-bulle p:not(.nv-etape) { color: var(--nv-texte-2); margin-top: 6px; }
+.nv-bulle p.nv-attente { color: var(--nv-doux); margin: 10px 0 4px; animation: nvRespire 1.6s ease-in-out infinite; }
+.nv-bulle-pied { display: flex; align-items: center; gap: 6px; margin-top: 14px; }
+.nv-bulle-pied .nv-droite { gap: 6px; }
+.nv-bulle .nv-btn { height: 36px; padding: 0 14px; }
+.nv-bulle .nv-btn-carre { width: 36px; padding: 0; }
+.nv-points-v { display: flex; gap: 5px; }
+.nv-points-v i { width: 6px; height: 6px; border-radius: 50%; background: var(--nv-bord); transition: width var(--nv-duree); }
+.nv-points-v i.nv-on { background: var(--nv-accent); width: 16px; border-radius: 9px; }
+.nv-passer { min-height: 36px; font-size: 13px; color: var(--nv-doux); font-weight: 500; }
+
+/* ---------- Signaler un problème (tiroir) ---------- */
+dialog.nv-tiroir { position: fixed; inset: 10px 10px 10px auto; margin: 0; width: 440px; max-width: calc(100vw - 20px); height: auto; }
+dialog.nv-tiroir[open] { display: flex; flex-direction: column; animation: nvGlisse 260ms var(--nv-ease); }
+.nv-tiroir .nv-tete { padding: 14px 12px 14px 20px; }
+.nv-tiroir .nv-tete h2 { font-size: 17px; font-weight: 700; color: var(--nv-texte); letter-spacing: -.01em; }
+.nv-poignee { display: none; width: 40px; height: 5px; border-radius: 9px; background: var(--nv-bord); margin: 8px auto 0; flex: none; }
+.nv-tiroir-corps { flex: 1; min-height: 0; overflow: auto; padding: 14px 20px; display: flex; flex-direction: column; gap: 14px; }
+.nv-tiroir-corps > * { flex: none; }
+.nv-seg { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; border-radius: var(--nv-rayon-moyen); background: var(--nv-surface-2); }
+.nv-seg button { height: 36px; border-radius: calc(var(--nv-rayon-moyen) - 4px); display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--nv-texte-2); font-weight: 600; }
+.nv-seg button .nv-i { width: 16px; height: 16px; }
+.nv-seg button[aria-pressed="true"] { background: var(--nv-surface); color: var(--nv-accent-texte); box-shadow: 0 1px 3px color-mix(in srgb, var(--nv-texte) 10%, transparent), 0 0 0 1px var(--nv-bord); }
+.nv-champ label { display: block; font-weight: 600; margin-bottom: 6px; }
+.nv-champ small { display: block; color: var(--nv-doux); font-size: 12.5px; margin-top: 4px; }
+/* Bord des champs et rail de l'interrupteur : 3:1 au moins sur la surface et le fond (WCAG 1.4.11) ; 75 % est le plus petit
+   dosage qui passe dans les quatre palettes (cuivre et terre cuite, clair et sombre). Une app peut poser son --nv-bord-champ. */
+.nv-champ input[type="email"] { width: 100%; height: 40px; border-radius: var(--nv-rayon-moyen); border: 1px solid var(--nv-bord-champ, color-mix(in srgb, var(--nv-doux) 75%, transparent)); background: var(--nv-fond); color: var(--nv-texte); font: inherit; padding: 0 12px; }
+.nv-zone { position: relative; }
+.nv-zone textarea { display: block; width: 100%; height: 96px; resize: none; border-radius: var(--nv-rayon-moyen); border: 1px solid var(--nv-bord-champ, color-mix(in srgb, var(--nv-doux) 75%, transparent)); background: var(--nv-fond); color: var(--nv-texte); font: inherit; font-size: 14.5px; padding: 11px 44px 11px 12px; line-height: 1.45; }
+.nv-zone textarea:focus, .nv-champ input:focus { outline: 2px solid var(--nv-focus); outline-offset: 0; border-color: transparent; }
+.nv-micro { position: absolute; right: 8px; bottom: 8px; width: 32px; height: 32px; border-radius: 999px; display: grid; place-items: center; background: var(--nv-accent-doux); color: var(--nv-accent-texte); }
+.nv-micro .nv-i { width: 16px; height: 16px; }
+.nv-coche { display: flex; gap: 10px; align-items: center; color: var(--nv-texte-2); cursor: pointer; }
+.nv-coche input { width: 20px; height: 20px; margin: 0; accent-color: var(--nv-accent); flex: none; }
+.nv-bloc { border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon-moyen); overflow: hidden; }
+.nv-bloc-tete { display: flex; align-items: center; gap: 10px; padding: 10px 12px; font-weight: 600; min-height: 48px; }
+.nv-bloc-tete .nv-droite { font-weight: 500; font-size: 12.5px; color: var(--nv-doux); gap: 6px; }
+summary.nv-bloc-tete { list-style: none; cursor: pointer; }
+summary.nv-bloc-tete::-webkit-details-marker { display: none; }
+.nv-chevron { width: 16px; height: 16px; transition: transform var(--nv-duree); }
+details[open] > summary .nv-chevron { transform: rotate(90deg); }
+.nv-interrupteur { width: 40px; height: 24px; border-radius: 999px; background: var(--nv-bord-champ, color-mix(in srgb, var(--nv-doux) 75%, transparent)); position: relative; flex: none; transition: background var(--nv-duree); }
+.nv-interrupteur::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--nv-surface); box-shadow: 0 1px 2px color-mix(in srgb, var(--nv-texte) 25%, transparent); transition: transform var(--nv-duree) var(--nv-ease); }
+.nv-interrupteur[aria-checked="true"] { background: var(--nv-accent); }
+.nv-interrupteur[aria-checked="true"]::after { transform: translateX(16px); background: var(--nv-sur-accent); }
+.nv-miniature { margin: 0 12px 10px; border-radius: var(--nv-rayon-petit); border: 1px solid var(--nv-bord); position: relative; overflow: hidden; background: var(--nv-fond); }
+.nv-miniature canvas { display: block; width: 100%; height: auto; max-height: 180px; object-fit: cover; object-position: top; }
+.nv-mini-actions { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 6px; }
+.nv-secours { padding: 0 12px 12px; }
+.nv-note-flou { padding: 0 12px 12px; font-size: 12.5px; color: var(--nv-doux); display: flex; gap: 6px; align-items: center; }
+.nv-note-flou .nv-i { width: 15px; height: 15px; }
+.nv-contexte { padding: 0 12px 10px; }
+.nv-contexte li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid var(--nv-bord); font-size: 13px; }
+.nv-contexte li span:first-child { color: var(--nv-doux); }
+.nv-contexte li span:last-child { color: var(--nv-texte-2); text-align: right; }
+.nv-erreur { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: var(--nv-rayon-moyen); background: var(--nv-attention-fond); color: var(--nv-attention); font-weight: 500; }
+.nv-piege { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+.nv-tiroir-pied { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 12px 16px; border-top: 1px solid var(--nv-bord); flex: none; }
+.nv-note { margin-right: auto; font-size: 12px; color: var(--nv-doux); max-width: 190px; line-height: 1.35; }
+.nv-recu { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 24px 28px; gap: 12px; }
+.nv-rond { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; background: var(--nv-ok-fond); color: var(--nv-ok); }
+.nv-attente .nv-rond { background: var(--nv-attention-fond); color: var(--nv-attention); }
+.nv-rond .nv-i { width: 30px; height: 30px; }
+.nv-recu h3 { font-size: 22px; font-weight: 700; letter-spacing: -.015em; }
+.nv-recu p { color: var(--nv-texte-2); max-width: 320px; }
+.nv-gros-num { font-family: var(--nv-mono); font-size: 30px; font-weight: 700; letter-spacing: .04em; padding: 8px 18px; border-radius: var(--nv-rayon-moyen); background: var(--nv-accent-doux); color: var(--nv-accent-texte); }
+.nv-suivi { width: 100%; max-width: 340px; margin-top: 8px; display: grid; text-align: left; }
+.nv-suivi li { display: flex; gap: 10px; align-items: center; padding: 8px 0; color: var(--nv-doux); font-size: 13px; }
+.nv-suivi li i { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--nv-bord); flex: none; }
+.nv-suivi li.nv-on { color: var(--nv-texte); }
+.nv-suivi li.nv-on i { background: var(--nv-accent); border-color: var(--nv-accent); }
+
+/* Pendant la capture : le tiroir et son voile s'effacent, ce qui est privé se floute. */
+.nv-capture-en-cours [data-prive] { filter: blur(9px) !important; }
+.nv-capture-en-cours dialog.nv-tiroir { visibility: hidden; }
+.nv-capture-en-cours dialog.nv-tiroir::backdrop { background: transparent; }
+
+/* Navigateur sans couche du dessus */
+.nv-sans-couche { z-index: 2147483000; }
+
+/* ---------- Téléphone : mêmes pièces, pensées pour le pouce ---------- */
+@media (max-width: 639px) {
+  .nv-large { display: none !important; }
+  dialog.nv-fenetre { width: 100vw; height: 100dvh; border-radius: 0; border: 0; }
+  .nv-tete { padding: 10px 8px 10px 16px; }
+  .nv-corps { grid-template-columns: 1fr; gap: 16px; padding: 16px; align-content: start; align-items: start; }
+  .nv-texte h3 { font-size: 21px; }
+  .nv-pied { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .nv-pied .nv-btn-1 { min-width: 140px; }
+  .nv-aussi, .nv-aussi.nv-aussi-un { grid-template-columns: 1fr; padding: 16px; align-content: start; }
+  .nv-histo { padding: 4px 16px 16px; }
+  .nv-histo-v { grid-template-columns: 1fr; gap: 8px; }
+  .nv-tag { width: auto; }
+  dialog.nv-tiroir { inset: auto 0 0 0; width: 100%; max-width: none; height: calc(100dvh - 36px); border-radius: var(--nv-rayon) var(--nv-rayon) 0 0; }
+  dialog.nv-tiroir[open] { animation: nvMonte 260ms var(--nv-ease); }
+  .nv-poignee { display: block; }
+  .nv-note { display: none; }
+  .nv-tiroir-pied { padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
+  .nv-tiroir-pied .nv-btn { flex: 1; height: 46px; }
+  .nv-bulle.nv-bulle-tel { left: 10px; right: 10px; top: auto; bottom: calc(10px + env(safe-area-inset-bottom)); width: auto; max-width: none; padding: 16px; }
+  .nv-bulle.nv-bulle-tel.nv-bulle-haut { top: calc(10px + env(safe-area-inset-top)); bottom: auto; }
+  .nv-bulle.nv-bulle-tel .nv-btn { height: 44px; flex: 1; }
+  .nv-bulle.nv-bulle-tel .nv-btn-carre { flex: none; width: 44px; }
+  .nv-bulle.nv-bulle-tel .nv-droite { flex: 1; }
+  .nv-menu.nv-menu-tel { left: 0; right: 0; bottom: 0; top: auto; width: auto; max-width: none; border-radius: var(--nv-rayon) var(--nv-rayon) 0 0; padding: 8px 8px calc(18px + env(safe-area-inset-bottom)); }
+  .nv-menu.nv-menu-tel .nv-menu-item { padding: 12px; }
+  .nv-accueil-actions .nv-btn { flex: 1; }
+  /* Sous 16 px, Safari d'iPhone agrandit toute la page quand on touche le champ. */
+  .nv-zone textarea, .nv-champ input[type="email"] { font-size: 16px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nv, .nv *, .nv::backdrop, .nv-aide-btn { animation: none !important; transition: none !important; }
+}
+/* Le coin d'aide « ? » (skill nouveautes) : branché sur les jetons cuivre de Verbe (jetons.css), sur le MÊME
+   élément qu'eux (:root), sinon le sombre ne suit pas. Verbe n'a ni --on-primary ni rayons nommés : valeurs posées. */
+:root {
+  --nv-fond: var(--bg); --nv-surface: var(--surface-strong); --nv-surface-2: var(--surface-soft);
+  --nv-texte: var(--fg); --nv-texte-2: var(--fg-2); --nv-doux: var(--muted); --nv-bord: var(--line);
+  --nv-accent: var(--primary); --nv-accent-fort: var(--primary-strong); --nv-accent-doux: var(--primary-soft);
+  --nv-accent-texte: var(--text-accent); --nv-sur-accent: #fff; --nv-focus: var(--focus);
+  --nv-ok-fond: var(--ok-bg); --nv-ok: var(--ok-fg); --nv-attention-fond: var(--warn-bg); --nv-attention: var(--warn-fg);
+  --nv-rayon: 32px; --nv-rayon-moyen: 16px; --nv-rayon-petit: 12px;
+  --nv-police: var(--font); --nv-mono: var(--mono);
+  --nv-ombre: 0 24px 60px rgba(60, 30, 10, .18), 0 2px 8px rgba(60, 30, 10, .06);
+  --nv-voile: rgba(28, 18, 12, .42);
+  --nv-aide-taille: 44px;
+}
+:root[data-theme="dark"] {
+  --nv-ombre: 0 24px 60px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
+  --nv-voile: rgba(0, 0, 0, .58);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --nv-ombre: 0 24px 60px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
+    --nv-voile: rgba(0, 0, 0, .58);
+  }
+}
+/* le « ? » au bout de l'en-tête, après le menu (sur téléphone, le menu passe en bas et le logo au centre : le « ? » reste en haut à droite) */
+.coin-aide { flex: none; }
+@media (max-width: 720px) { .topbar-in { position: relative; } .coin-aide { position: absolute; right: 0; top: 50%; transform: translateY(-50%); } }
 /* ---------- Vue Dicter : tient dans un seul écran, sans défilement ---------- */
 body[data-view="dicter"] main { display: flex; flex-direction: column; justify-content: center; padding-top: clamp(16px, 3.5vh, 48px); padding-bottom: clamp(16px, 3.5vh, 48px); }
 .dict { --mic: clamp(104px, 15vh, 136px); width: 100%; max-width: 760px; margin: 0 auto; display: grid; gap: clamp(14px, 2.8vh, 28px); justify-items: center; text-align: center; }
@@ -5742,33 +8345,6 @@ details.adv > .field { margin-top: 6px; }
 .modal-wrap { position: fixed; inset: 0; z-index: 80; background: rgba(28,23,20,.4); display: grid; place-items: center; padding: 16px; }
 .modal { width: min(460px, 100%); border-radius: 32px; padding: 24px; background: var(--surface-strong); display: grid; gap: 14px; -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
 .modal p { margin: 0; color: var(--fg-2); }
-/* Nouveautés (v0.5.2) : après une mise à jour, une fenêtre courte, une nouveauté par page */
-.news { position: relative; width: min(720px, 100%); padding: 0; gap: 0; overflow: hidden; grid-template-columns: 250px minmax(0, 1fr);
-  /* opaque : le verre laissait voir la page derrière le texte */
-  background: linear-gradient(var(--surface-strong), var(--surface-strong)), var(--bg); box-shadow: 0 30px 80px rgba(28,18,10,.35); }
-.news-art { position: relative; display: grid; place-items: center; min-height: 300px; overflow: hidden; background: var(--gradient-primary); color: #fff; }
-.news-art::before, .news-art::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
-.news-art::before { width: 240px; height: 240px; top: -70px; right: -90px; background: rgba(255,255,255,.12); }
-.news-art::after { width: 190px; height: 190px; bottom: -80px; left: -60px; background: rgba(60,25,5,.14); }
-.news-ver { position: absolute; z-index: 1; left: 20px; top: 20px; font: 800 11px/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.88); }
-.news-ic { position: relative; z-index: 1; width: 108px; height: 108px; border-radius: 30px; display: grid; place-items: center; background: rgba(255,255,255,.16); box-shadow: inset 0 1px 0 rgba(255,255,255,.28), 0 14px 32px rgba(60,25,5,.28); }
-.news-ic svg { width: 52px; height: 52px; }
-.news-body { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 30px 28px 24px; }
-.news-kick { margin: 0; font: 800 11px/1.3 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--text-accent); }
-.news-body h2 { margin: 0; font: 900 28px/1.1 var(--font); letter-spacing: -.02em; color: var(--fg); }
-.news-body p.news-txt { font-size: 16px; line-height: 1.5; }
-.news-dots { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; }
-.news-dots i { width: 8px; height: 8px; border-radius: 4px; background: var(--line-3); transition: width .25s var(--ease), background-color .25s; }
-.news-dots i.on { width: 24px; background: var(--primary); }
-.news-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.news-step { animation: fadeIn .25s ease; }
-@media (max-width: 640px) {
-  .news { grid-template-columns: minmax(0, 1fr); }
-  .news-art { min-height: 150px; }
-  .news-ic { width: 76px; height: 76px; border-radius: 22px; } .news-ic svg { width: 38px; height: 38px; }
-  .news-body { padding: 22px 20px 20px; } .news-body h2 { font-size: 23px; }
-}
-@media (prefers-reduced-motion: reduce) { .news-step { animation: none; } .news-dots i { transition: none; } }
 .foot button { background: none; border: 0; padding: 0; font: inherit; color: var(--text-accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .m-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 4px; }
 @media (prefers-reduced-motion: no-preference) { .modal { animation: pop .3s var(--ease); } }
@@ -6051,9 +8627,10 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
   </a>
   <nav class="tabs" aria-label="Navigation principale">
     <a class="tab" href="#dicter" data-v="dicter"><span data-icon="mic" data-size="18"></span>Dicter</a>
-    <a class="tab" href="#historique" data-v="historique"><span data-icon="history" data-size="18"></span>Historique</a>
-    <a class="tab" href="#reglages" data-v="reglages"><span data-icon="settings" data-size="18"></span>Réglages</a>
+    <a class="tab" href="#historique" data-v="historique" data-visite="nav-historique"><span data-icon="history" data-size="18"></span>Historique</a>
+    <a class="tab" href="#reglages" data-v="reglages" data-visite="nav-reglages"><span data-icon="settings" data-size="18"></span>Réglages</a>
   </nav>
+  <button class="coin-aide" id="coin-aide" type="button" data-visite="aide"></button>
   </div>
 </header>
 
@@ -6066,19 +8643,19 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
         <p class="lead">Appuie sur le micro<span class="only-fine"> ou fais <span class="kbds" data-sc></span><span class="desk-only">, dans n’importe quelle app</span></span>.</p>
       </div>
       <div class="mic-wrap">
-        <button class="mic" id="mic" type="button" aria-pressed="false" aria-label="Démarrer la dictée"><span id="mic-ic"></span></button>
+        <button class="mic" id="mic" data-visite="micro" type="button" aria-pressed="false" aria-label="Démarrer la dictée"><span id="mic-ic"></span></button>
         <p class="mic-cap" id="mic-cap" aria-live="polite">Appuie pour dicter</p>
       </div>
       <div class="chips" id="chips"></div>
       <div class="notice" id="notice" hidden></div>
-      <article class="glass last" id="last" aria-labelledby="last-label">
+      <article class="glass last" id="last" data-visite="derniere" aria-labelledby="last-label">
         <div class="last-h"><p class="label" id="last-label">Dernière dictée</p><p class="last-meta" id="last-meta"></p>
           <div class="last-actions" id="last-actions" hidden>
             <button class="btn btn-2 btn-sm" id="btn-clean-last" type="button" title="Enlève les « euh », les répétitions et corrige la ponctuation"><span data-icon="sparkles" data-size="18"></span>Nettoyer</button>
             <button class="btn btn-2 btn-sm" id="btn-copy-last" type="button"><span data-icon="copy" data-size="18"></span>Copier</button>
           </div>
         </div>
-        <div id="last-body"></div>
+        <div id="last-body" data-prive></div>
       </article>
       <input type="file" id="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.webm,.ogg,.oga,.opus,.flac,.mp4,.mov,.mkv" hidden>
     </div>
@@ -6092,8 +8669,8 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
     </div>
     <!-- progrès : rien tant qu'aucune dictée n'a réussi -->
     <details class="prog" id="h-prog" hidden><summary id="h-prog-line" title="Temps gagné estimé : tes mots tapés au clavier à 40 mots par minute, moins le temps passé à parler."></summary><p class="help">Temps gagné estimé : tes mots tapés au clavier à 40 mots par minute, moins le temps passé à parler (dictées au micro seulement).</p></details>
-    <label class="search"><span data-icon="search" data-size="20"></span><span class="sr-only">Rechercher dans l’historique</span><input id="h-search" type="search" placeholder="Rechercher un mot…" autocomplete="off" enterkeyhint="search"></label>
-    <div class="hlist" id="h-list" aria-live="polite"></div>
+    <label class="search"><span data-icon="search" data-size="20"></span><span class="sr-only">Rechercher dans l’historique</span><input id="h-search" data-prive type="search" placeholder="Rechercher un mot…" autocomplete="off" enterkeyhint="search"></label>
+    <div class="hlist" id="h-list" data-prive aria-live="polite"></div>
   </section>
 
   <!-- ================= RÉGLAGES (v0.4) : une section à la fois ================= -->
@@ -6126,7 +8703,7 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
               <div class="srow-t"><label class="flabel" for="f-key" id="f-key-label">Clé API</label><p class="help">Elle reste sur cet appareil et ne part qu’au service choisi.</p></div>
               <div class="srow-c">
                 <div class="keybox">
-                  <input id="f-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+                  <input id="f-key" data-prive type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
                   <button class="iconbtn" id="btn-eye" type="button" aria-label="Afficher la clé"><span data-icon="eye" data-size="20"></span></button>
                 </div>
                 <div class="row">
@@ -6301,7 +8878,7 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
             <div class="srow srow-stack">
               <div class="srow-t"><span class="flabel" id="words-label">Mes mots</span><p class="help">Noms propres et jargon, écrits comme tu les veux. Si Verbe les écrit mal, ajoute ce qu’il entend.</p></div>
               <div class="srow-c">
-                <ul class="mlist" id="words-list" aria-labelledby="words-label"></ul>
+                <ul class="mlist" id="words-list" data-prive aria-labelledby="words-label"></ul>
                 <p class="help" id="words-note" hidden></p>
                 <div><button class="btn btn-2 btn-sm" id="btn-word-add" type="button"><span data-icon="plus" data-size="16"></span>Ajouter un mot</button></div>
               </div>
@@ -6352,7 +8929,7 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
 
         <!-- Général -->
         <section class="pane" data-sec="general" aria-labelledby="s-gen" hidden>
-          <header class="pane-h"><h2 id="s-gen">Général</h2><p>Tout reste <span class="web-only">dans ce navigateur</span><span class="desk-only">sur cet ordi</span>, sauf l’audio envoyé au service choisi.</p></header>
+          <header class="pane-h"><h2 id="s-gen">Général</h2><p>Tout reste <span class="web-only">dans ce navigateur</span><span class="desk-only">sur cet ordi</span>, sauf l’audio envoyé au service choisi<span class="web-only"> et ce que tu envoies par « Signaler un problème »</span>.</p></header>
           <div class="group">
             <div class="srow">
               <div class="srow-t"><span class="flabel" id="theme-label">Apparence</span></div>
@@ -6406,8 +8983,8 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
 
 <nav class="bnav" aria-label="Navigation">
   <a class="bn" href="#dicter" data-v="dicter"><span data-icon="mic" data-size="22"></span>Dicter</a>
-  <a class="bn" href="#historique" data-v="historique"><span data-icon="history" data-size="22"></span>Historique</a>
-  <a class="bn" href="#reglages" data-v="reglages"><span data-icon="settings" data-size="22"></span>Réglages</a>
+  <a class="bn" href="#historique" data-v="historique" data-visite="nav-historique"><span data-icon="history" data-size="22"></span>Historique</a>
+  <a class="bn" href="#reglages" data-v="reglages" data-visite="nav-reglages"><span data-icon="settings" data-size="22"></span>Réglages</a>
 </nav>
 
 <!-- L'île : l'indicateur au centre -->

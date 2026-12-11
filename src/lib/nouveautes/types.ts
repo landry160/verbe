@@ -1,0 +1,219 @@
+// Module « nouveautes » de l'atelier : les types.
+// Copié tel quel dans chaque app (skill nouveautes). Ne pas le modifier dans l'app : le corriger dans l'atelier.
+
+import type { Textes } from './textes.ts';
+
+export type GenrePage = 'nouveau' | 'ameliore';
+export type GenreAussi = 'corrige' | 'ameliore' | 'nouveau';
+export type Cote = 'haut' | 'bas' | 'gauche' | 'droite' | 'auto';
+export type Theme = 'clair' | 'sombre';
+export type TypeMessage = 'probleme' | 'idee' | 'question';
+
+/** Une image de page : la capture WebP de l'app, en clair et en sombre (chemins relatifs au fichier des nouveautés). */
+export interface ImageNouveaute {
+  clair: string;
+  sombre?: string;
+  alt: string;
+}
+
+/** Une page de la fenêtre : une seule nouveauté, montrée en grand. */
+export interface PageNouveaute {
+  genre: GenrePage;
+  titre: string;
+  texte: string;
+  points?: string[];
+  pourToi?: string;
+  image?: ImageNouveaute;
+  /** Visite à jouer : « id » (ses étapes neuves, sinon toutes) ou « id#etape » (cette étape seulement). */
+  montreMoi?: string;
+  /** Route où l'essayer (« /agenda »). */
+  essayer?: string;
+}
+
+/** Une petite chose de la version : un correctif ou une amélioration sans page. */
+export interface ElementAussi {
+  genre?: GenreAussi;
+  texte: string;
+  /** Numéros des tickets réglés (« SAL-3 ») : leur auteur voit « Tu l'avais signalé ». */
+  tickets?: string[];
+}
+
+export interface VersionNouveautes {
+  version: string;
+  /** AAAA-MM-JJ */
+  date: string;
+  /** Une ligne pour l'historique et « Depuis ta dernière visite ». */
+  resume: string;
+  pages?: PageNouveaute[];
+  aussi?: ElementAussi[];
+}
+
+export interface EtapeVisite {
+  id: string;
+  titre: string;
+  texte: string;
+  route?: string;
+  /** Valeur de l'attribut data-visite de l'élément à montrer ; sans cible, la bulle se pose au centre. */
+  cible?: string;
+  cote?: Cote;
+  /** Version où l'étape est apparue : un ancien utilisateur ne revoit que les étapes neuves. */
+  depuis?: string;
+}
+
+export interface Visite {
+  id: string;
+  titre: string;
+  duree?: string;
+  etapes: EtapeVisite[];
+}
+
+export interface FichierNouveautes {
+  app: string;
+  versions: VersionNouveautes[];
+  visites?: Visite[];
+}
+
+/** Un élément « Et aussi » prêt à montrer. */
+export interface AussiMontre extends ElementAussi {
+  version: string;
+  /** Le numéro de MON ticket que ce correctif règle, ou null. */
+  aMoi: string | null;
+}
+
+/** Ce que la fenêtre montre. */
+export interface Contenu {
+  version: VersionNouveautes;
+  pages: PageNouveaute[];
+  aussi: AussiMontre[];
+  /** Les autres versions manquées, plus récentes d'abord. */
+  manquees: VersionNouveautes[];
+}
+
+export type Decision =
+  | { genre: 'rien'; marquerVu: boolean }
+  | { genre: 'accueil'; visite: Visite }
+  | { genre: 'nouveautes'; contenu: Contenu };
+
+export interface Rect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface Place {
+  left: number;
+  top: number;
+  cote: 'haut' | 'bas' | 'gauche' | 'droite' | 'centre';
+  /** Position de la flèche le long du bord (px depuis le coin de la bulle), ou null. */
+  fleche: number | null;
+}
+
+export interface EntreeJournal {
+  quand: string;
+  genre: 'erreur' | 'promesse' | 'ressource';
+  message: string;
+}
+
+export interface ContexteEnvoi {
+  version: string;
+  ecran: string;
+  navigateur: string;
+  systeme: string;
+  taille: string;
+  theme: Theme;
+  langue: string;
+  erreurs: string[];
+}
+
+/** Ce qui part au serveur des tickets (contrat du lot 3). */
+export interface Message {
+  app: string;
+  cle: string;
+  type: TypeMessage;
+  message: string;
+  bloquant: boolean;
+  capture: string | null;
+  contexte: ContexteEnvoi;
+  courriel?: string;
+  piege: string;
+}
+
+export interface EnAttente {
+  corps: Message;
+  depuis: string;
+}
+
+export interface MonTicket {
+  numero: string;
+  date: string;
+}
+
+export interface OptionsSignaler {
+  /** Adresse du serveur des tickets (POST). */
+  url: string;
+  /** Jeton du portail si la personne est connectée (envoyé en Authorization: Bearer). */
+  jeton?: () => string | null | undefined | Promise<string | null | undefined>;
+  /** App publique : un champ courriel facultatif, pour répondre. */
+  courriel?: boolean;
+  /** Ce qui est flouté sur la capture, en mots de l'app (« Les noms des clientes sont floutés. »). */
+  noteFlou?: string;
+  /** L'app sait dicter (son assistant vocal) : bouton micro dans le message. */
+  dicter?: (zone: HTMLTextAreaElement) => void;
+}
+
+/** Ce que chaque écran du module reçoit. */
+export interface ContexteUI {
+  t: Textes;
+  nom: string;
+  theme(): Theme;
+  /** Adresse complète d'une image (chemin relatif au fichier des nouveautés). */
+  image(chemin: string): string;
+}
+
+export interface OptionsNouveautes {
+  /** Clé courte de l'app (stockage) : « salon », « cap ». */
+  app: string;
+  /** Nom affiché : « Salon Afrika ». */
+  nom: string;
+  /** Version de l'app (celle de package.json). */
+  version: string;
+  /** Adresse du fichier des nouveautés. Défaut : /nouveautes/nouveautes.json */
+  donnees?: string;
+  /** Le fichier déjà chargé (import JSON) : pour une page ouverte en file:// (app de bureau) ou une extension,
+   *  où fetch ne lit pas un fichier local. Les images restent relatives à `donnees`. */
+  contenu?: unknown;
+  /** Route actuelle. Défaut : location.pathname */
+  route?: () => string;
+  /** Changer de page sans recharger (router.push). Sans lui, la visite saute les étapes d'une autre page. */
+  naviguer?: (route: string) => void | Promise<void>;
+  /** Pages où rien ne s'ouvre tout seul (connexion, page publique) : chemin exact, « /dossier/* » ou RegExp. */
+  routesExclues?: Array<string | RegExp>;
+  /** Démo ou capture en cours : rien ne s'ouvre tout seul. Défaut : <html data-donnees="demo">. */
+  enDemo?: () => boolean;
+  /** L'app dit qu'une saisie est en cours (en plus des champs actifs et de ses fenêtres ouvertes). */
+  occupe?: () => boolean;
+  /** Thème actuel. Défaut : color-scheme de <html>, puis data-theme, puis le système. */
+  theme?: () => Theme;
+  /** Premier passage d'une personne (rien en mémoire) : accueil (défaut), nouveautes (app déjà utilisée), rien. */
+  premiereVisite?: 'accueil' | 'nouveautes' | 'rien';
+  /** Le bouton « Signaler un problème » ; sans lui, le menu ne le propose pas. */
+  signaler?: OptionsSignaler;
+  /** Changer des mots (vouvoiement, nom d'une page) : mêmes clés que TEXTES. */
+  textes?: Partial<Textes>;
+}
+
+export interface Nouveautes {
+  /** Crée le bouton d'aide (et l'ajoute au conteneur s'il est donné). */
+  bouton(conteneur?: HTMLElement | null): HTMLButtonElement;
+  /** Branche le module sur un bouton déjà rendu par l'app (React). */
+  attacher(bouton: HTMLElement): () => void;
+  /** À rappeler après un changement de page sans rechargement. */
+  verifier(): Promise<void>;
+  ouvrirNouveautes(): Promise<void>;
+  ouvrirHistorique(): Promise<void>;
+  lancerVisite(ref?: string): Promise<void>;
+  ouvrirSignaler(): void;
+  mesTickets(): string[];
+  arreter(): void;
+}

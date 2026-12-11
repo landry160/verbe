@@ -1,0 +1,127 @@
+{
+  "app": "verbe",
+  "versions": [
+    {
+      "version": "0.7.0",
+      "date": "2026-12-11",
+      "resume": "Un « ? » pour les nouveautés et le tour de Verbe",
+      "pages": [
+        {
+          "genre": "nouveau",
+          "titre": "Un « ? » en haut à droite",
+          "texte": "Il rouvre ces nouveautés, garde l’historique des versions et te fait faire le tour de Verbe en une minute.",
+          "points": ["Les nouveautés, une seule fois par version", "Le tour de Verbe, quand tu veux"],
+          "pourToi": "Tu sais toujours ce qui a changé, et où le trouver.",
+          "montreMoi": "verbe"
+        }
+      ],
+      "aussi": [
+        { "genre": "nouveau", "texte": "Dans la version web, « Signaler un problème » est dans le « ? » : le texte de tes dictées est flouté sur la capture." }
+      ]
+    },
+    {
+      "version": "0.6.7",
+      "date": "2026-12-08",
+      "resume": "Le texte propre ne lâche plus",
+      "pages": [
+        { "genre": "ameliore", "titre": "Le texte propre ne lâche plus", "texte": "Si un modèle de Groq atteint sa limite du jour ou n’existe plus, Verbe passe tout seul au suivant : ton texte propre et Réécrire continuent, et répondent plus vite." }
+      ]
+    },
+    {
+      "version": "0.6.6",
+      "date": "2026-12-01",
+      "resume": "Le collage, sûr et fiable (Windows)",
+      "pages": [
+        { "genre": "ameliore", "titre": "Le collage, sûr et fiable", "texte": "Sur Windows, Verbe passe à un moteur Electron à jour de ses correctifs de sécurité, qui garde le collage automatique et remet ton presse-papiers comme avant." }
+      ]
+    },
+    {
+      "version": "0.6.5",
+      "date": "2026-12-01",
+      "resume": "Plus sûr, partout",
+      "pages": [
+        { "genre": "ameliore", "titre": "Plus sûr, partout", "texte": "Seuls les scripts de Verbe peuvent s’exécuter dans la page, et elle ne parle qu’au service de transcription que tu as choisi. L’app Windows passe à un moteur Electron récent." }
+      ]
+    },
+    {
+      "version": "0.6.4",
+      "date": "2026-11-25",
+      "resume": "La bulle ne bloque plus (Windows)",
+      "pages": [
+        { "genre": "ameliore", "titre": "La bulle ne bloque plus", "texte": "Sur Windows, le bouton Terminer de la bulle répond toujours, même après un gel de l’ordi. Pendant l’écoute, l’icône près de l’horloge propose aussi Terminer et Annuler." }
+      ]
+    },
+    {
+      "version": "0.6.3",
+      "date": "2026-11-25",
+      "resume": "Ce qu’il te reste, plus clair",
+      "pages": [
+        { "genre": "ameliore", "titre": "Ce qu’il te reste, plus clair", "texte": "Le temps de Groq ne revient pas d’un coup à minuit : chaque dictée te revient 24 h plus tard. Réglages › Transcription montre ce que tu as utilisé et quand ton temps revient." }
+      ]
+    },
+    {
+      "version": "0.6.2",
+      "date": "2026-11-24",
+      "resume": "Verbe s’installe sur ton téléphone",
+      "pages": [
+        { "genre": "nouveau", "titre": "Verbe s’installe sur ton téléphone", "texte": "Dans la version web, Réglages › Général › Installer : une icône sur l’écran d’accueil, Verbe en plein écran, et il s’ouvre même sans réseau." }
+      ]
+    },
+    {
+      "version": "0.6.1",
+      "date": "2026-11-24",
+      "resume": "L’historique toujours à jour (Windows)",
+      "pages": [
+        { "genre": "ameliore", "titre": "L’historique toujours à jour", "texte": "Sur Windows, une dictée faite juste après l’ouverture de Verbe apparaît maintenant à coup sûr dans l’historique de la fenêtre." }
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-11-24",
+      "resume": "Des transcriptions plus propres",
+      "pages": [
+        { "genre": "ameliore", "titre": "Des transcriptions plus propres", "texte": "Quand Whisper invente « Sous-titres réalisés par Amara.org » sur un silence, Verbe retire maintenant la phrase en entier." }
+      ]
+    },
+    {
+      "version": "0.5.3",
+      "date": "2026-11-24",
+      "resume": "La bulle descend (Windows)",
+      "pages": [
+        { "genre": "ameliore", "titre": "La bulle descend", "texte": "Sur Windows, en bas, elle se pose juste au-dessus de la barre des tâches, plus loin de ce que tu écris." }
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "date": "2026-11-24",
+      "resume": "La même voix partout, des mises à jour qui se voient (Windows)",
+      "pages": [
+        { "genre": "ameliore", "titre": "La même voix partout", "texte": "Sur Windows, pendant la dictée, la fenêtre de Verbe montre la même pastille que la bulle, à la place du micro." },
+        { "genre": "nouveau", "titre": "Des mises à jour qui se voient", "texte": "Sur Windows, Verbe cherche les nouvelles versions tout seul. Quand l’une est prête, un point rouge s’allume sur Réglages ; à l’installation, il te prévient et se rouvre." }
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "date": "2026-11-24",
+      "resume": "Ta dictée reste dans le presse-papiers (Windows)",
+      "pages": [
+        { "genre": "nouveau", "titre": "Ta dictée reste dans le presse-papiers", "texte": "Sur Windows, collée au mauvais endroit ? Clique où tu veux et fais Ctrl + V. Et Ctrl + Maj + 9 recolle la dernière dictée." },
+        { "genre": "ameliore", "titre": "Une bulle plus fine", "texte": "Sur Windows, la bulle est un tiers plus mince, le même style : elle se fait discrète pendant que tu parles." }
+      ]
+    }
+  ],
+  "visites": [
+    {
+      "id": "verbe",
+      "titre": "Le tour de Verbe",
+      "duree": "1 minute",
+      "etapes": [
+        { "id": "micro", "route": "/dicter", "cible": "micro", "titre": "Parle, c’est écrit", "texte": "Appuie sur le micro, parle, puis appuie encore : ton texte est écrit. Ton raccourci fait la même chose sans chercher le bouton." },
+        { "id": "derniere", "route": "/dicter", "cible": "derniere", "titre": "Ta dernière dictée", "texte": "Elle s’affiche ici. Copie-la, ou « Nettoyer » enlève les « euh » et les répétitions." },
+        { "id": "historique", "route": "/historique", "cible": "nav-historique", "titre": "L’historique", "texte": "Toutes tes dictées, avec la recherche. Elles restent sur cet appareil." },
+        { "id": "reglages", "route": "/reglages", "cible": "nav-reglages", "titre": "Les réglages", "texte": "Le service de transcription et ta clé, le micro, le raccourci, et tes mots : les noms que Verbe doit bien écrire." },
+        { "id": "aide", "cible": "aide", "titre": "Une question ?", "texte": "Ce « ? » rouvre ce tour et les nouveautés." }
+      ]
+    }
+  ]
+}

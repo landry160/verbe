@@ -1,0 +1,27 @@
+/* Le coin d'aide « ? » (skill nouveautes) : branché sur les jetons cuivre de Verbe (jetons.css), sur le MÊME
+   élément qu'eux (:root), sinon le sombre ne suit pas. Verbe n'a ni --on-primary ni rayons nommés : valeurs posées. */
+:root {
+  --nv-fond: var(--bg); --nv-surface: var(--surface-strong); --nv-surface-2: var(--surface-soft);
+  --nv-texte: var(--fg); --nv-texte-2: var(--fg-2); --nv-doux: var(--muted); --nv-bord: var(--line);
+  --nv-accent: var(--primary); --nv-accent-fort: var(--primary-strong); --nv-accent-doux: var(--primary-soft);
+  --nv-accent-texte: var(--text-accent); --nv-sur-accent: #fff; --nv-focus: var(--focus);
+  --nv-ok-fond: var(--ok-bg); --nv-ok: var(--ok-fg); --nv-attention-fond: var(--warn-bg); --nv-attention: var(--warn-fg);
+  --nv-rayon: 32px; --nv-rayon-moyen: 16px; --nv-rayon-petit: 12px;
+  --nv-police: var(--font); --nv-mono: var(--mono);
+  --nv-ombre: 0 24px 60px rgba(60, 30, 10, .18), 0 2px 8px rgba(60, 30, 10, .06);
+  --nv-voile: rgba(28, 18, 12, .42);
+  --nv-aide-taille: 44px;
+}
+:root[data-theme="dark"] {
+  --nv-ombre: 0 24px 60px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
+  --nv-voile: rgba(0, 0, 0, .58);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --nv-ombre: 0 24px 60px rgba(0, 0, 0, .55), 0 2px 8px rgba(0, 0, 0, .3);
+    --nv-voile: rgba(0, 0, 0, .58);
+  }
+}
+/* le « ? » au bout de l'en-tête, après le menu (sur téléphone, le menu passe en bas et le logo au centre : le « ? » reste en haut à droite) */
+.coin-aide { flex: none; }
+@media (max-width: 720px) { .topbar-in { position: relative; } .coin-aide { position: absolute; right: 0; top: 50%; transform: translateY(-50%); } }

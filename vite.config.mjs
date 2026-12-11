@@ -38,6 +38,8 @@ function assembler() {
    aux services de transcription choisis par la personne. blob: sert au module audio (AudioWorklet) ; file: à l'app de
    bureau, qui charge la page depuis le disque. Constat du bouclier, 1er déc. 2026. */
 export const SERVICES = ['https://api.groq.com', 'https://api.openai.com', 'https://api.mistral.ai', 'https://generativelanguage.googleapis.com'];
+/* « Signaler un problème » (version web) : la boîte des tickets du portail, seulement quand la personne envoie. */
+export const TICKETS = 'https://mprlnedrtwhiikedyzjm.supabase.co';
 export function politique(html) {
   const empreintes = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g)]
     .map(m => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
@@ -48,7 +50,7 @@ export function politique(html) {
     "font-src 'self' file: data: https://fonts.gstatic.com",
     "img-src 'self' file: data: blob:",
     "media-src 'self' file: data: blob:",
-    `connect-src 'self' file: data: blob: ${SERVICES.join(' ')}`,
+    `connect-src 'self' file: data: blob: ${SERVICES.join(' ')} ${TICKETS}`,
     "worker-src 'self' file: blob:",
     "manifest-src 'self'",
     "object-src 'none'",

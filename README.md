@@ -86,6 +86,15 @@ après le collage, et **Ctrl + Maj + 9** recolle la dernière dictée.
 - Après une réécriture, ce que tu avais copié revient dans le presse-papiers (ou tout de suite si tu annules).
   Ces raccourcis n'existent pas dans la version web (le bouton Copier suffit).
 
+## Le « ? » en haut à droite
+
+Il rouvre les **nouveautés** (une fenêtre qui s'ouvre une seule fois par version, avec l'historique des versions),
+fait faire le **tour de Verbe** (5 étapes, une minute) et, dans la version web, sert à **signaler un problème**, une
+idée ou une question : le message part à la boîte des tickets de la console du portail, sans nom, avec une capture
+de l'onglet où le texte des dictées et tes mots sont floutés. Une nouvelle personne est accueillie par
+« Bienvenue dans Verbe » (« Plus tard » ou « Faire le tour »). Le module vient du skill `nouveautes` de l'atelier
+(`src/lib/nouveautes/`, ne pas le modifier ici : le recopier avec `copier.mjs`).
+
 ## Réglages
 
 Une section à la fois : Transcription (service, clé, langue, **ce qu'il te reste**), Micro, Raccourci (dictée ; dans le bureau, Recoller et Réécrire),
@@ -206,8 +215,9 @@ npm run test:bureau               # l'app Electron (Windows)
 - **Web** (`tests/web`) : dictée au raccourci et au micro flottant, Échap, commandes à la voix,
   « Nettoyer », mes mots et textes tout prêts, « Coller en » (traduction), Réglages (ordinateur et téléphone), « Ce qu'il te reste », progrès de l'Historique,
   mise en page sans défilement, silences coupés avant l'envoi, app installable (fiche et icônes, ouverture sans réseau,
-  bouton « Installer », marche à suivre sur iPhone, Nouveautés propres au web).
-- **Bureau** (`tests/bureau`) : position et formes de la bulle, réparation des réglages, collage par SendInput,
+  bouton « Installer », marche à suivre sur iPhone). `aide.spec.js` : le « ? » (accueil et tour de Verbe,
+  nouveautés une seule fois en reprenant l'ancienne mémoire, « Signaler » vers une boîte simulée, zones floutées, CSP).
+- **Bureau** (`tests/bureau`) : le « ? » (fichier des nouveautés lu en file://, pas de « Signaler », rien dans la bulle), position et formes de la bulle, réparation des réglages, collage par SendInput,
   presse-papiers rendu après le collage, progrès à jour dans la fenêtre principale après une dictée de la bulle,
   ton selon l'app (catégorie des programmes, consigne envoyée au modèle simulé), mises à jour (nouvelle version,
   à jour, interrupteur coupé, version de développement) avec un serveur local et un faux installateur, jamais lancé.
@@ -226,10 +236,11 @@ npm run test:bureau               # l'app Electron (Windows)
 
 ## Publier une version
 
-1. Monter la version dans `package.json` et dans `VERSION` (`app/verbe.html`, un test vérifie qu'elles sont pareilles),
-   puis ajouter ses nouveautés en tête de `NOUVEAUTES` (icône, titre, une phrase ; `desk: true` si elle ne concerne
-   que Windows, `web: true` si elle ne concerne que la version web). Après la mise à jour, Verbe les présente une fois
-   dans la fenêtre des Nouveautés ; Réglages › Général › « Nouveautés » la rouvre.
+1. Monter la version dans `package.json` et dans `VERSION` (`src/app/11-evenements.js`, un test vérifie qu'elles sont
+   pareilles), puis ajouter ses nouveautés en tête de `src/nouveautes/nouveautes.json` (skill `nouveautes`,
+   `references/ecrire.md` ; une nouveauté propre à Windows ou au web le dit dans son texte : « Sur Windows, … »).
+   Vérifier : `node <atelier>/skills/nouveautes/scripts/verifier.mjs --dossier src/nouveautes --code src`.
+   Après la mise à jour, Verbe les présente une fois ; le « ? » et Réglages › Général › « Nouveautés » les rouvrent.
    **Une version qui ne change que le web** (comme la 0.6.2) : pousser sur `main` suffit (GitHub Pages) ; sans étiquette,
    l'app Windows ne télécharge pas une mise à jour qui ne lui apporte rien.
 2. **Automatique** : créer puis pousser l'étiquette `v<version>` (par exemple `v0.4.7`).

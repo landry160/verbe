@@ -103,25 +103,6 @@ test('déjà installé (ouvert depuis l’icône) : plus rien sur l’installati
   await expect(onglet.locator('#install-row')).toBeHidden();
 });
 
-test('de retour sur le site après la 0.6.0 : la fenêtre des Nouveautés annonce l’installation, et rien de propre à Windows', async ({ page }) => {
-  await ouvrir(page, { avant: () => localStorage.setItem('verbe.nouveautes', '0.6.0') });
-  await expect(page.locator('#news')).toBeVisible();
-  // toutes les nouveautés après la 0.6.0, sauf celles propres à Windows (« L’historique toujours à jour », 0.6.1)
-  const attendus = await page.evaluate(() => {
-    const plus = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
-    return window.Verbe.NOUVEAUTES.filter(n => plus(n.v, '0.6.0') && !n.desk).map(n => n.title);
-  });
-  expect(attendus).toContain('Verbe s’installe sur ton téléphone');
-  expect(attendus).not.toContain('L’historique toujours à jour');
-  await expect(page.locator('#news .news-dots i')).toHaveCount(attendus.length);
-  for (const titre of attendus) {
-    await expect(page.locator('#news-title')).toHaveText(titre);
-    await page.locator('#news [data-n="next"]').click();
-  }
-  await expect(page.locator('#news')).toHaveCount(0);
-  expect(await page.evaluate(() => localStorage.getItem('verbe.nouveautes'))).toBe(await page.evaluate(() => window.Verbe.VERSION));
-});
-
 test.describe('sur iPhone', () => {
   test.use({
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1',

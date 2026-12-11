@@ -87,6 +87,8 @@
 <link rel="stylesheet" href="./styles/jetons.css">
 <link rel="stylesheet" href="./styles/base.css">
 <link rel="stylesheet" href="./styles/entete.css">
+<link rel="stylesheet" href="./lib/nouveautes/nouveautes.css">
+<link rel="stylesheet" href="./styles/aide.css">
 <link rel="stylesheet" href="./styles/dicter.css">
 <link rel="stylesheet" href="./styles/historique.css">
 <link rel="stylesheet" href="./styles/reglages.css">
@@ -108,9 +110,10 @@
   </a>
   <nav class="tabs" aria-label="Navigation principale">
     <a class="tab" href="#dicter" data-v="dicter"><span data-icon="mic" data-size="18"></span>Dicter</a>
-    <a class="tab" href="#historique" data-v="historique"><span data-icon="history" data-size="18"></span>Historique</a>
-    <a class="tab" href="#reglages" data-v="reglages"><span data-icon="settings" data-size="18"></span>Réglages</a>
+    <a class="tab" href="#historique" data-v="historique" data-visite="nav-historique"><span data-icon="history" data-size="18"></span>Historique</a>
+    <a class="tab" href="#reglages" data-v="reglages" data-visite="nav-reglages"><span data-icon="settings" data-size="18"></span>Réglages</a>
   </nav>
+  <button class="coin-aide" id="coin-aide" type="button" data-visite="aide"></button>
   </div>
 </header>
 
@@ -123,19 +126,19 @@
         <p class="lead">Appuie sur le micro<span class="only-fine"> ou fais <span class="kbds" data-sc></span><span class="desk-only">, dans n’importe quelle app</span></span>.</p>
       </div>
       <div class="mic-wrap">
-        <button class="mic" id="mic" type="button" aria-pressed="false" aria-label="Démarrer la dictée"><span id="mic-ic"></span></button>
+        <button class="mic" id="mic" data-visite="micro" type="button" aria-pressed="false" aria-label="Démarrer la dictée"><span id="mic-ic"></span></button>
         <p class="mic-cap" id="mic-cap" aria-live="polite">Appuie pour dicter</p>
       </div>
       <div class="chips" id="chips"></div>
       <div class="notice" id="notice" hidden></div>
-      <article class="glass last" id="last" aria-labelledby="last-label">
+      <article class="glass last" id="last" data-visite="derniere" aria-labelledby="last-label">
         <div class="last-h"><p class="label" id="last-label">Dernière dictée</p><p class="last-meta" id="last-meta"></p>
           <div class="last-actions" id="last-actions" hidden>
             <button class="btn btn-2 btn-sm" id="btn-clean-last" type="button" title="Enlève les « euh », les répétitions et corrige la ponctuation"><span data-icon="sparkles" data-size="18"></span>Nettoyer</button>
             <button class="btn btn-2 btn-sm" id="btn-copy-last" type="button"><span data-icon="copy" data-size="18"></span>Copier</button>
           </div>
         </div>
-        <div id="last-body"></div>
+        <div id="last-body" data-prive></div>
       </article>
       <input type="file" id="file" accept="audio/*,video/*,.m4a,.mp3,.wav,.webm,.ogg,.oga,.opus,.flac,.mp4,.mov,.mkv" hidden>
     </div>
@@ -149,8 +152,8 @@
     </div>
     <!-- progrès : rien tant qu'aucune dictée n'a réussi -->
     <details class="prog" id="h-prog" hidden><summary id="h-prog-line" title="Temps gagné estimé : tes mots tapés au clavier à 40 mots par minute, moins le temps passé à parler."></summary><p class="help">Temps gagné estimé : tes mots tapés au clavier à 40 mots par minute, moins le temps passé à parler (dictées au micro seulement).</p></details>
-    <label class="search"><span data-icon="search" data-size="20"></span><span class="sr-only">Rechercher dans l’historique</span><input id="h-search" type="search" placeholder="Rechercher un mot…" autocomplete="off" enterkeyhint="search"></label>
-    <div class="hlist" id="h-list" aria-live="polite"></div>
+    <label class="search"><span data-icon="search" data-size="20"></span><span class="sr-only">Rechercher dans l’historique</span><input id="h-search" data-prive type="search" placeholder="Rechercher un mot…" autocomplete="off" enterkeyhint="search"></label>
+    <div class="hlist" id="h-list" data-prive aria-live="polite"></div>
   </section>
 
   <!-- ================= RÉGLAGES (v0.4) : une section à la fois ================= -->
@@ -183,7 +186,7 @@
               <div class="srow-t"><label class="flabel" for="f-key" id="f-key-label">Clé API</label><p class="help">Elle reste sur cet appareil et ne part qu’au service choisi.</p></div>
               <div class="srow-c">
                 <div class="keybox">
-                  <input id="f-key" type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
+                  <input id="f-key" data-prive type="password" autocomplete="off" spellcheck="false" autocapitalize="off">
                   <button class="iconbtn" id="btn-eye" type="button" aria-label="Afficher la clé"><span data-icon="eye" data-size="20"></span></button>
                 </div>
                 <div class="row">
@@ -358,7 +361,7 @@
             <div class="srow srow-stack">
               <div class="srow-t"><span class="flabel" id="words-label">Mes mots</span><p class="help">Noms propres et jargon, écrits comme tu les veux. Si Verbe les écrit mal, ajoute ce qu’il entend.</p></div>
               <div class="srow-c">
-                <ul class="mlist" id="words-list" aria-labelledby="words-label"></ul>
+                <ul class="mlist" id="words-list" data-prive aria-labelledby="words-label"></ul>
                 <p class="help" id="words-note" hidden></p>
                 <div><button class="btn btn-2 btn-sm" id="btn-word-add" type="button"><span data-icon="plus" data-size="16"></span>Ajouter un mot</button></div>
               </div>
@@ -409,7 +412,7 @@
 
         <!-- Général -->
         <section class="pane" data-sec="general" aria-labelledby="s-gen" hidden>
-          <header class="pane-h"><h2 id="s-gen">Général</h2><p>Tout reste <span class="web-only">dans ce navigateur</span><span class="desk-only">sur cet ordi</span>, sauf l’audio envoyé au service choisi.</p></header>
+          <header class="pane-h"><h2 id="s-gen">Général</h2><p>Tout reste <span class="web-only">dans ce navigateur</span><span class="desk-only">sur cet ordi</span>, sauf l’audio envoyé au service choisi<span class="web-only"> et ce que tu envoies par « Signaler un problème »</span>.</p></header>
           <div class="group">
             <div class="srow">
               <div class="srow-t"><span class="flabel" id="theme-label">Apparence</span></div>
@@ -463,8 +466,8 @@
 
 <nav class="bnav" aria-label="Navigation">
   <a class="bn" href="#dicter" data-v="dicter"><span data-icon="mic" data-size="22"></span>Dicter</a>
-  <a class="bn" href="#historique" data-v="historique"><span data-icon="history" data-size="22"></span>Historique</a>
-  <a class="bn" href="#reglages" data-v="reglages"><span data-icon="settings" data-size="22"></span>Réglages</a>
+  <a class="bn" href="#historique" data-v="historique" data-visite="nav-historique"><span data-icon="history" data-size="22"></span>Historique</a>
+  <a class="bn" href="#reglages" data-v="reglages" data-visite="nav-reglages"><span data-icon="settings" data-size="22"></span>Réglages</a>
 </nav>
 
 <!-- L'île : l'indicateur au centre -->

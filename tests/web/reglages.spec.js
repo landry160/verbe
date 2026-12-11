@@ -11,10 +11,10 @@ test('le logo et le menu sont alignés sur le contenu', async ({ page }) => {
     await page.setViewportSize({ width, height });
     const a = await page.evaluate(() => {
       const r = s => document.querySelector(s).getBoundingClientRect();
-      return { logo: r('.brand').left, gauche: r('.reg').left, menu: r('.tabs').right, droite: r('.reg').right };
+      return { logo: r('.brand').left, gauche: r('.reg').left, menu: r('.coin-aide').right, droite: r('.reg').right };
     });
     expect.soft(Math.abs(a.logo - a.gauche), `${width} px : logo / contenu`).toBeLessThanOrEqual(1);
-    expect.soft(Math.abs(a.menu - a.droite), `${width} px : menu / contenu`).toBeLessThanOrEqual(1);
+    expect.soft(Math.abs(a.menu - a.droite), `${width} px : « ? » (au bout du menu) / contenu`).toBeLessThanOrEqual(1);
   }
 });
 

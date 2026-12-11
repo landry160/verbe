@@ -1,6 +1,8 @@
 /* ============================================================
    12. Démarrage
    ============================================================ */
+/* une nouvelle installation : on le sait avant que les réglages s'enregistrent */
+const DEJA_LA = (() => { try { return !!localStorage.getItem('verbe.reglages.v1') || !!localStorage.getItem('verbe.nouveautes'); } catch (e) { return false; } })();
 function init() {
   Settings.load();
   hydrateIcons();
@@ -12,10 +14,11 @@ function init() {
   App.setState('idle');
   $('#app-version').textContent = VERSION;
   installable();
-  $('#btn-news').addEventListener('click', () => News.open());
-  $('#news-link').hidden = !NOUVEAUTES.some(n => n.v === VERSION && pourIci(n)); /* rien de neuf ici : pas de lien */
-  const nouveau = News.pending();
-  if (nouveau.length) setTimeout(() => News.open(nouveau), 600); /* après l'ouverture : la page se pose d'abord */
+  /* le coin d'aide « ? » : jamais dans la bulle ; rien ne s'ouvre pendant une dictée */
+  const aide = IS_BUBBLE ? null : demarrerAideVerbe({ version: VERSION, bureau: !!Desktop, dejaUtilise: DEJA_LA, occupe: () => App.state !== 'idle' });
+  if (aide) { aide.attacher($('#coin-aide')); $('#btn-news').addEventListener('click', () => aide.ouvrirNouveautes()); }
+  $('#coin-aide').hidden = !aide;
+  $('#news-link').hidden = !aide;
   UI.renderShortcut();
   UI.renderChips();
   UI.renderLast();
@@ -29,7 +32,7 @@ function init() {
   addEventListener('storage', e => { if (e.key === STATS_KEY || e.key == null) UI.renderProgress(); });
   window.Verbe = { App, Island, Settings, Store, Float, Rec, applyVoiceCommands, polishText, toAccel, splitAtSilences, encodeWav, analyzeSpeech, cleanTranscript }; /* pour les tests */
   Object.assign(window.Verbe, { silenceSpans, trimSilences, TRIM }); /* silences coupés avant l'envoi */
-  Object.assign(window.Verbe, { News, NOUVEAUTES, VERSION, loadHistory }); /* nouveautés, historique (tests) */
+  Object.assign(window.Verbe, { aide, VERSION, loadHistory }); /* coin d'aide, historique (tests) */
   window.Verbe.Stats = Stats; /* progrès, pour les tests */
   Object.assign(window.Verbe, { fixWords, wordsPrompt, wholeSnippet, insertSnippets }); /* Mes mots, pour les tests */
   Object.assign(window.Verbe, { appCategory, llmPlan, llmPrompt }); /* traduction et ton selon l'app (tests) */
