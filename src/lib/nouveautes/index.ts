@@ -50,7 +50,7 @@ export function demarrerNouveautes(o: OptionsNouveautes): Nouveautes {
   let minuterie = 0;
   let neuf = false;
   let aVoir = 0;
-  let fermeMenu = 0;
+  let fermeMenu = -Infinity; // jamais fermé : un clic juste après le chargement (performance.now() < 350 ms) ouvre le menu
   const boutons = new Set<HTMLElement>();
   const nettoyages: Array<() => void> = [];
 
