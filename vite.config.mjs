@@ -64,7 +64,10 @@ function securite() {
     apply: 'build',
     closeBundle() {
       const page = ici('./app/verbe.html');
-      const html = fs.readFileSync(page, 'utf8').replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
+      // Fins de ligne en LF : le navigateur change CRLF en LF avant de calculer l'empreinte d'un script, et git
+      // enregistre la page en LF. Sur Windows (core.autocrlf), src/verbe.html arrive en CRLF : sans cela, le petit
+      // script intégré serait refusé par la CSP et la page enregistrée ne correspondrait pas à celle de la CI.
+      const html = fs.readFileSync(page, 'utf8').replace(/\r\n?/g, '\n').replace(/\s*<meta http-equiv="Content-Security-Policy"[^>]*>/, '');
       const meta = `<meta http-equiv="Content-Security-Policy" content="${politique(html)}">\n    <meta name="referrer" content="strict-origin-when-cross-origin">`;
       if (!/<meta charset="[^"]*">/i.test(html)) throw new Error('verbe-csp : <meta charset> introuvable dans app/verbe.html');
       fs.writeFileSync(page, html.replace(/(<meta charset="[^"]*">)/i, `$1\n    ${meta}`));

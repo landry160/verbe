@@ -423,6 +423,37 @@ const loginOpts = () => ({ path: process.execPath, args: app.isPackaged ? ['--ca
 ipcMain.handle('verbe:login-get', () => app.getLoginItemSettings(loginOpts()).openAtLogin);
 ipcMain.handle('verbe:login-set', (e, on) => { app.setLoginItemSettings(Object.assign({ openAtLogin: on }, loginOpts())); return app.getLoginItemSettings(loginOpts()).openAtLogin; });
 
+/* ---------- « Signaler un problème » ----------
+   La page s'ouvre en file:// : pour la boîte des tickets du portail, elle n'a pas d'origine (« null »), refusée.
+   L'app envoie donc à la place de la page, avec sa propre origine, « app://verbe », que le portail admet pour Verbe.
+   L'adresse est fixe : la page ne choisit que le contenu, et seule la fenêtre principale peut envoyer.
+   En développement seulement (app.isPackaged faux), --tickets-test=<url> envoie à un serveur local (tests). */
+const TICKETS = 'https://mprlnedrtwhiikedyzjm.supabase.co/functions/v1/tickets';
+const TICKETS_TEST = app.isPackaged ? '' : (process.argv.find(a => a.startsWith('--tickets-test=')) || '').slice('--tickets-test='.length);
+const TICKET_MAX = 1_000_000; /* octets : la limite du portail (413 au-delà) */
+function envoyerTicket(corps) {
+  return new Promise(resolve => {
+    const taille = Buffer.byteLength(corps);
+    if (taille > TICKET_MAX) return resolve({ statut: 413, texte: '' });
+    const u = new URL(TICKETS_TEST || TICKETS);
+    const req = require(u.protocol === 'http:' ? 'http' : 'https').request(u, {
+      method: 'POST',
+      timeout: 15000,
+      headers: { 'Content-Type': 'application/json', 'Content-Length': taille, Origin: 'app://verbe' },
+    }, res => {
+      let texte = '';
+      res.setEncoding('utf8');
+      res.on('data', d => { if (texte.length < 20000) texte += d; });
+      res.on('end', () => resolve({ statut: res.statusCode || 0, texte }));
+      res.on('error', () => resolve({ statut: 0, texte: '' }));
+    });
+    req.on('timeout', () => req.destroy());
+    req.on('error', () => resolve({ statut: 0, texte: '' })); /* statut 0 : pas de réseau */
+    req.end(corps);
+  });
+}
+ipcMain.handle('verbe:ticket', (e, corps) => main && e.sender === main.webContents && typeof corps === 'string' ? envoyerTicket(corps) : { statut: 0, texte: '' });
+
 /* ---------- Mises à jour automatiques (electron-updater) ----------
    - source : les versions GitHub de landry160/verbe (latest.yml + Verbe-Setup.exe, voir README) ;
    - vérification quelques secondes après le démarrage, puis toutes les 6 h, si l'interrupteur
@@ -527,6 +558,12 @@ app.whenReady().then(() => {
   const allow = ['media', 'clipboard-sanitized-write', 'clipboard-read', 'audioCapture'].filter(p => !ESSAI || !/clipboard/.test(p));
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow.includes(perm)));
   session.defaultSession.setPermissionCheckHandler((wc, perm) => allow.includes(perm));
+  /* « Signaler un problème » › capture : seulement la fenêtre principale elle-même (le texte des dictées y est flouté),
+     jamais l'écran ni une autre fenêtre. Sans ce relais, Electron refuse toute capture. */
+  session.defaultSession.setDisplayMediaRequestHandler((req, cb) => {
+    const ok = main && !main.isDestroyed() && req.frame && req.frame === main.webContents.mainFrame;
+    cb(ok ? { video: req.frame } : {});
+  });
   /* Les services envoient « ce qu'il reste » dans leurs réponses, mais ne le
      laissent pas lire par une page : l'app le rend lisible à Verbe. */
   const EXPOSE = 'x-ratelimit-limit-requests, x-ratelimit-remaining-requests, x-ratelimit-reset-requests, x-ratelimit-limit-tokens, x-ratelimit-remaining-tokens, x-ratelimit-reset-tokens, retry-after, x-request-id';

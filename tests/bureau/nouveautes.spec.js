@@ -1,7 +1,9 @@
 // Le coin d'aide « ? » dans l'app Windows (module « nouveautes ») : la page s'ouvre en file://, où fetch ne lit pas un
-// fichier : les nouveautés viennent du fichier importé dans la page. Pas de « Signaler » ici (la boîte des tickets
-// n'accepte que la page web), ni d'accueil à l'installation. L'app tourne dans un profil à part ; aucune dictée, aucun collage.
+// fichier : les nouveautés viennent du fichier importé dans la page. « Signaler » passe par l'app (origine
+// « app://verbe ») vers une boîte locale (--tickets-test), jamais vers le portail. Pas d'accueil à l'installation.
+// L'app tourne dans un profil à part ; aucune dictée, aucun collage.
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const { test, expect, _electron: electron } = require('@playwright/test');
@@ -15,6 +17,8 @@ test.describe.configure({ mode: 'serial' });
 let app;
 let principale;
 let profil;
+let boite;
+const recus = [];
 const erreurs = [];
 
 const pret = page => page.waitForFunction(() => window.Verbe && window.Verbe.Settings);
@@ -31,9 +35,21 @@ const relancer = async ancienne => {
 
 test.beforeAll(async () => {
   profil = fs.mkdtempSync(path.join(os.tmpdir(), 'verbe-profil-news-'));
+  // La boîte des tickets simulée : elle note ce que l'app envoie et répond comme le portail.
+  boite = http.createServer((req, res) => {
+    let corps = '';
+    req.on('data', d => { corps += d; });
+    req.on('end', () => {
+      recus.push({ methode: req.method, origine: req.headers.origin, type: req.headers['content-type'], autorisation: req.headers.authorization ?? null, corps });
+      res.writeHead(201, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ numero: 'VRB-42' }));
+    });
+  });
+  await new Promise(r => boite.listen(0, '127.0.0.1', r));
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
-  app = await electron.launch({ executablePath: require('electron'), args: [RACINE, `--profil=${profil}`], env });
+  const tickets = `--tickets-test=http://127.0.0.1:${boite.address().port}/tickets`;
+  app = await electron.launch({ executablePath: require('electron'), args: [RACINE, `--profil=${profil}`, tickets], env });
   await expect.poll(() => app.windows().length, { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
   principale = app.windows().find(w => !w.url().includes('bulle=1'));
   principale.on('pageerror', e => erreurs.push(e.message));
@@ -42,6 +58,7 @@ test.beforeAll(async () => {
 
 test.afterAll(async () => {
   if (app) await app.close().catch(() => {});
+  if (boite) boite.close();
   if (profil) fs.rmSync(profil, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 });
 
@@ -59,7 +76,7 @@ test('une nouvelle installation n’ouvre rien : le « ? » propose le tour', as
   await principale.evaluate(() => { window.Verbe.Settings.d.autoPaste = false; window.Verbe.Settings.save(); });
 });
 
-test('le « ? » est en haut à droite ; son menu n’a pas « Signaler » dans l’app Windows', async () => {
+test('le « ? » est en haut à droite ; son menu a « Signaler » aussi dans l’app Windows', async () => {
   await expect(aide()).toBeVisible();
   const boite = await aide().boundingBox();
   const largeur = await principale.evaluate(() => innerWidth);
@@ -67,8 +84,52 @@ test('le « ? » est en haut à droite ; son menu n’a pas « Signaler » dans 
   await aide().click();
   await expect(principale.getByRole('menuitem', { name: /Nouveautés/ })).toBeVisible();
   await expect(principale.getByRole('menuitem', { name: /Visite guidée/ })).toBeVisible();
-  await expect(principale.getByRole('menuitem', { name: /Signaler/ })).toHaveCount(0);
+  await expect(principale.getByRole('menuitem', { name: /Signaler/ })).toBeVisible();
   await principale.keyboard.press('Escape');
+});
+
+test('« Signaler un problème » : l’app envoie le ticket, avec son origine, sans nom ; la capture est jointe', async () => {
+  await principale.evaluate(() => new Promise(r => { addEventListener('hashchange', () => r(), { once: true }); location.hash = '#historique'; }));
+  // Le module revérifie ses nouveautés après un changement de page et peut refermer un menu ouvert dans l'intervalle :
+  // on rouvre au besoin (le premier clic sur « ? » est vérifié plus haut, sur une page au repos).
+  const signaler = principale.getByRole('menuitem', { name: /Signaler/ });
+  await expect(async () => {
+    if (!(await signaler.isVisible())) await aide().click();
+    await expect(signaler).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout: 10_000 });
+  await signaler.click();
+  const tiroir = principale.locator('dialog.nv-tiroir[open]');
+  await expect(tiroir).toBeVisible();
+  await expect(tiroir.locator('.nv-note-flou')).toHaveText('Le texte de tes dictées et tes mots sont floutés.');
+  await principale.locator('#nv-s-msg').fill('Le micro reste allumé après Échap.');
+  // La capture : l'app ne laisse capturer que sa propre fenêtre, sans fenêtre de choix.
+  await tiroir.getByRole('switch').click();
+  await expect(tiroir.getByRole('switch')).toHaveAttribute('aria-checked', 'true', { timeout: 10_000 });
+  await principale.waitForTimeout(700); // fin de l'animation d'ouverture
+  await principale.screenshot({ path: path.join(os.tmpdir(), 'verbe-signaler-bureau.png') });
+  await tiroir.getByRole('button', { name: 'Envoyer' }).click();
+  await expect(tiroir).toContainText('VRB-42', { timeout: 15_000 });
+  await principale.screenshot({ path: path.join(os.tmpdir(), 'verbe-signaler-bureau-envoye.png') });
+  expect(recus).toHaveLength(1);
+  const [r] = recus;
+  expect(r).toMatchObject({ methode: 'POST', origine: 'app://verbe', type: 'application/json', autorisation: null });
+  const corps = JSON.parse(r.corps);
+  expect(corps).toMatchObject({ app: 'verbe', type: 'probleme', message: 'Le micro reste allumé après Échap.', piege: '' });
+  expect(corps.contexte.version).toBe(VERSION);
+  expect(corps.contexte.ecran).toBe('/historique');
+  expect(corps.capture, 'la capture de la fenêtre est jointe').toMatch(/^data:image\/(webp|png|jpeg);base64,/);
+  expect(JSON.stringify(corps), 'aucun chemin du poste dans le ticket').not.toMatch(/file:|AppData|Users[\/]/i);
+  expect(await principale.evaluate(() => localStorage.getItem('verbe.nv.tickets'))).toContain('VRB-42');
+  await principale.keyboard.press('Escape');
+  await expect(tiroir).toHaveCount(0);
+});
+
+test('seule la fenêtre principale peut envoyer un ticket (la bulle, non)', async () => {
+  const bulle = app.windows().find(w => w.url().includes('bulle=1'));
+  const avant = recus.length;
+  const r = await bulle.evaluate(() => window.verbeDesktop.ticket('{"app":"verbe"}'));
+  expect(r.statut).toBe(0);
+  expect(recus).toHaveLength(avant);
 });
 
 test('après une mise à jour (0.6.7, noté par l’ancienne fenêtre) : les nouveautés une seule fois', async () => {

@@ -2,6 +2,26 @@
   "app": "verbe",
   "versions": [
     {
+      "version": "0.8.0",
+      "date": "2026-12-12",
+      "resume": "Signale un problème aussi depuis l’app Windows",
+      "pages": [
+        {
+          "genre": "nouveau",
+          "titre": "Signale un problème depuis l’app Windows",
+          "texte": "Sur Windows, le « ? » en haut à droite a maintenant « Signaler un problème » : décris ce qui se passe, joins une capture de Verbe si tu veux, et envoie.",
+          "points": ["Un problème, une idée ou une question", "Le texte de tes dictées est flouté sur la capture", "Un numéro à garder pour suivre ton message"],
+          "pourToi": "Plus besoin d’ouvrir la version web pour nous écrire.",
+          "image": {
+            "clair": "0.8.0/signaler-clair.webp",
+            "sombre": "0.8.0/signaler-sombre.webp",
+            "alt": "Verbe, le panneau « Signaler un problème » ouvert à droite : Problème, Idée ou Question, le message, la capture et Envoyer",
+            "repere": { "x": 69.5, "y": 6 }
+          }
+        }
+      ]
+    },
+    {
       "version": "0.7.1",
       "date": "2026-12-11",
       "resume": "Une fenêtre des nouveautés plus claire",

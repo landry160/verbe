@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('verbeDesktop', {
   grab: () => ipcRenderer.invoke('verbe:grab'),
   giveBack: ours => ipcRenderer.invoke('verbe:give-back', String(ours || '')),
   pasteText: text => ipcRenderer.invoke('verbe:paste-text', String(text)),
+  /* « Signaler un problème » : l'app envoie le ticket (JSON) à la place de la page → { statut, texte } ; statut 0 = pas de réseau */
+  ticket: corps => ipcRenderer.invoke('verbe:ticket', String(corps)),
   getLogin: () => ipcRenderer.invoke('verbe:login-get'),
   setLogin: on => ipcRenderer.invoke('verbe:login-set', !!on),
   /* mises à jour automatiques : état ({ etat, version, pourcent, courante, auto }), interrupteur, vérifier, redémarrer */

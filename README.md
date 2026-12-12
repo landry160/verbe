@@ -89,9 +89,12 @@ après le collage, et **Ctrl + Maj + 9** recolle la dernière dictée.
 ## Le « ? » en haut à droite
 
 Il rouvre les **nouveautés** (une fenêtre qui s'ouvre une seule fois par version, avec l'historique des versions),
-fait faire le **tour de Verbe** (5 étapes, une minute) et, dans la version web, sert à **signaler un problème**, une
+fait faire le **tour de Verbe** (5 étapes, une minute) et sert à **signaler un problème**, une
 idée ou une question : le message part à la boîte des tickets de la console du portail, sans nom, avec une capture
-de l'onglet où le texte des dictées et tes mots sont floutés. Une nouvelle personne est accueillie par
+de l'onglet (de la fenêtre de Verbe dans l'app Windows) où le texte des dictées et tes mots sont floutés.
+Dans l'app Windows, la page s'ouvre en file:// (origine « null », refusée par la boîte) : l'app envoie le ticket
+elle-même, avec l'origine `app://verbe` que le portail admet pour Verbe (`bureau/main.js`, `relayerTickets` dans
+`src/lib/aide-verbe.ts`), et ne laisse capturer que sa propre fenêtre. Une nouvelle personne est accueillie par
 « Bienvenue dans Verbe » (« Plus tard » ou « Faire le tour »). Le module vient du skill `nouveautes` de l'atelier
 (`src/lib/nouveautes/`, ne pas le modifier ici : le recopier avec `copier.mjs`).
 
@@ -217,7 +220,7 @@ npm run test:bureau               # l'app Electron (Windows)
   mise en page sans défilement, silences coupés avant l'envoi, app installable (fiche et icônes, ouverture sans réseau,
   bouton « Installer », marche à suivre sur iPhone). `aide.spec.js` : le « ? » (accueil et tour de Verbe,
   nouveautés une seule fois en reprenant l'ancienne mémoire, « Signaler » vers une boîte simulée, zones floutées, CSP).
-- **Bureau** (`tests/bureau`) : le « ? » (fichier des nouveautés lu en file://, pas de « Signaler », rien dans la bulle), position et formes de la bulle, réparation des réglages, collage par SendInput,
+- **Bureau** (`tests/bureau`) : le « ? » (fichier des nouveautés lu en file://, « Signaler » envoyé par l'app avec l'origine `app://verbe` vers une boîte locale, `--tickets-test`, capture de la fenêtre jointe, rien dans la bulle), position et formes de la bulle, réparation des réglages, collage par SendInput,
   presse-papiers rendu après le collage, progrès à jour dans la fenêtre principale après une dictée de la bulle,
   ton selon l'app (catégorie des programmes, consigne envoyée au modèle simulé), mises à jour (nouvelle version,
   à jour, interrupteur coupé, version de développement) avec un serveur local et un faux installateur, jamais lancé.

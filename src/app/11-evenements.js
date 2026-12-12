@@ -362,4 +362,4 @@ function wireUpdates() {
    vivent dans le coin d'aide « ? » (src/lib/aide-verbe.ts, skill nouveautes) ;
    leur texte : src/nouveautes/nouveautes.json, la version en tête.
    ------------------------------------------------------------ */
-const VERSION = '0.7.1';
+const VERSION = '0.8.0';

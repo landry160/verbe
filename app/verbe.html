@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-2hHWlLULSxGQC2+wqBC3dCkRpW39pOOUntwifx6dVPI='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-7k3Nn7vi/m8Vn54+sxtDmnldLYOO8XbQLFbSpGyN1us='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -86,6 +86,20 @@
   }
 })();
 </script>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
   <script type="module" crossorigin>// \0vite/modulepreload-polyfill.js
 (function polyfill() {
 	const relList = document.createElement("link").relList;
@@ -2734,6 +2748,31 @@ var nouveautes_default = {
 	app: "verbe",
 	versions: [
 		{
+			"version": "0.8.0",
+			"date": "2026-12-12",
+			"resume": "Signale un problème aussi depuis l’app Windows",
+			"pages": [{
+				"genre": "nouveau",
+				"titre": "Signale un problème depuis l’app Windows",
+				"texte": "Sur Windows, le « ? » en haut à droite a maintenant « Signaler un problème » : décris ce qui se passe, joins une capture de Verbe si tu veux, et envoie.",
+				"points": [
+					"Un problème, une idée ou une question",
+					"Le texte de tes dictées est flouté sur la capture",
+					"Un numéro à garder pour suivre ton message"
+				],
+				"pourToi": "Plus besoin d’ouvrir la version web pour nous écrire.",
+				"image": {
+					"clair": "0.8.0/signaler-clair.webp",
+					"sombre": "0.8.0/signaler-sombre.webp",
+					"alt": "Verbe, le panneau « Signaler un problème » ouvert à droite : Problème, Idée ou Question, le message, la capture et Envoyer",
+					"repere": {
+						"x": 69.5,
+						"y": 6
+					}
+				}
+			}]
+		},
+		{
 			"version": "0.7.1",
 			"date": "2026-12-11",
 			"resume": "Une fenêtre des nouveautés plus claire",
@@ -2933,8 +2972,36 @@ var nouveautes_default = {
 	}]
 };
 // src/lib/aide-verbe.ts
-/** La porte d'entrée des tickets du portail. Elle n'accepte que la page web de Verbe (pas encore l'app Windows). */
+/** La porte d'entrée des tickets du portail (la même adresse est écrite dans bureau/main.js). */
 var TICKETS = "https://mprlnedrtwhiikedyzjm.supabase.co/functions/v1/tickets";
+var coupe = () => new DOMException("Envoi coupé", "AbortError");
+/**
+* App Windows : la page s'ouvre en file://, une origine (« null ») que la boîte des tickets refuse. Le module envoie
+* avec fetch : seuls ses POST vers TICKETS passent par l'app (origine « app://verbe »), en rendant une vraie
+* Response ; tout autre appel garde le fetch du navigateur. Arrêter l'envoi rend une AbortError, comme fetch.
+*/
+function relayerTickets(envoyer, cible = globalThis) {
+	const natif = cible.fetch.bind(cible);
+	cible.fetch = (entree, init) => {
+		if ((typeof entree === "string" ? entree : entree instanceof URL ? entree.href : entree.url) !== "https://mprlnedrtwhiikedyzjm.supabase.co/functions/v1/tickets") return natif(entree, init);
+		if (init?.method !== "POST" || typeof init.body !== "string") return Promise.reject(/* @__PURE__ */ new TypeError("Envoi non pris en charge"));
+		const corps = init.body;
+		const arret = init.signal;
+		if (arret?.aborted) return Promise.reject(coupe());
+		return new Promise((ok, non) => {
+			const couper = () => non(coupe());
+			arret?.addEventListener("abort", couper, { once: true });
+			envoyer(corps).then((r) => {
+				const s = Number(r?.statut);
+				if (!Number.isInteger(s) || s < 200 || s > 599) throw new TypeError("Pas de réseau");
+				ok(new Response(s === 204 || s === 205 || s === 304 ? null : String(r.texte ?? ""), {
+					status: s,
+					headers: { "Content-Type": "application/json" }
+				}));
+			}).catch(() => non(/* @__PURE__ */ new TypeError("Pas de réseau"))).finally(() => arret?.removeEventListener("abort", couper));
+		});
+	};
+}
 /** Avant ce module, Verbe notait la dernière version vue sous « verbe.nouveautes » : on la reprend une fois. */
 function reprendreAncienneMemoire(zone) {
 	try {
@@ -2948,6 +3015,9 @@ function routeDeVerbe(hash) {
 }
 function demarrerAideVerbe(o) {
 	reprendreAncienneMemoire(localStorage);
+	const relais = o.bureau ? o.envoyerTicket : void 0;
+	if (relais) relayerTickets(relais);
+	const signaler = !o.bureau || relais;
 	return demarrerNouveautes({
 		app: "verbe",
 		nom: "Verbe",
@@ -2960,7 +3030,7 @@ function demarrerAideVerbe(o) {
 		},
 		premiereVisite: o.dejaUtilise ? "nouveautes" : o.bureau ? "rien" : "accueil",
 		occupe: o.occupe,
-		...o.bureau ? {} : { signaler: {
+		...!signaler ? {} : { signaler: {
 			url: TICKETS,
 			noteFlou: "Le texte de tes dictées et tes mots sont floutés."
 		} }
@@ -7545,7 +7615,7 @@ function wireUpdates() {
 	$("#maj-verifier").addEventListener("click", () => Desktop.checkUpdate().then(render));
 	$("#maj-redemarrer").addEventListener("click", () => Desktop.installUpdate());
 }
-var VERSION = "0.7.1";
+var VERSION = "0.8.0";
 var DEJA_LA = (() => {
 	try {
 		return !!localStorage.getItem("verbe.reglages.v1") || !!localStorage.getItem("verbe.nouveautes");
@@ -7569,6 +7639,7 @@ function init() {
 	const aide = IS_BUBBLE ? null : demarrerAideVerbe({
 		version: VERSION,
 		bureau: !!Desktop,
+		envoyerTicket: Desktop && Desktop.ticket ? (c) => Desktop.ticket(c) : void 0,
 		dejaUtilise: DEJA_LA,
 		occupe: () => App.state !== "idle"
 	});
@@ -9208,6 +9279,7 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
 
 <div class="toasts" id="toasts"></div>
 <div class="dropveil" id="dropveil" hidden><div><span class="icbox"><span data-icon="fileAudio" data-size="26"></span></span><p>Dépose ton fichier audio</p><span class="hint">Il sera transcrit et copié.</span></div></div>
+
 
 </body>
 </html>
