@@ -15,7 +15,7 @@ function init() {
   $('#app-version').textContent = VERSION;
   installable();
   /* le coin d'aide « ? » : jamais dans la bulle ; rien ne s'ouvre pendant une dictée */
-  const aide = IS_BUBBLE ? null : demarrerAideVerbe({ version: VERSION, bureau: !!Desktop, envoyerTicket: Desktop && Desktop.ticket ? c => Desktop.ticket(c) : undefined, dejaUtilise: DEJA_LA, occupe: () => App.state !== 'idle' });
+  const aide = IS_BUBBLE ? null : demarrerAideVerbe({ version: VERSION, bureau: !!Desktop, envoyerTicket: Desktop && Desktop.ticket ? (c, id) => Desktop.ticket(c, id) : undefined, annulerTicket: Desktop && Desktop.ticketAnnuler ? id => Desktop.ticketAnnuler(id) : undefined, dejaUtilise: DEJA_LA, occupe: () => App.state !== 'idle' });
   if (aide) { aide.attacher($('#coin-aide')); $('#btn-news').addEventListener('click', () => aide.ouvrirNouveautes()); }
   $('#coin-aide').hidden = !aide;
   $('#news-link').hidden = !aide;

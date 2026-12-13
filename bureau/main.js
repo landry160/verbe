@@ -3,7 +3,7 @@
 // - une bulle ronde, sans cadre, toujours au-dessus, qui ne prend jamais le focus ;
 // - le texte est copié puis collé tout seul là où on écrivait ;
 // - la fenêtre principale (Dicter, Historique, Réglages) se range près de l'horloge.
-const { app, BrowserWindow, globalShortcut, ipcMain, clipboard, screen, Tray, Menu, nativeImage, session, shell, Notification } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, clipboard, screen, Tray, Menu, nativeImage, session, shell, Notification, net, protocol } = require('electron');
 const path = require('path');
 
 const ROOT = path.join(__dirname, '..');
@@ -429,30 +429,52 @@ ipcMain.handle('verbe:login-set', (e, on) => { app.setLoginItemSettings(Object.a
    L'adresse est fixe : la page ne choisit que le contenu, et seule la fenêtre principale peut envoyer.
    En développement seulement (app.isPackaged faux), --tickets-test=<url> envoie à un serveur local (tests). */
 const TICKETS = 'https://mprlnedrtwhiikedyzjm.supabase.co/functions/v1/tickets';
+/* « app » déclaré schéma standard (sans rien servir) : sinon Chromium tient « app://verbe » pour une origine opaque
+   et envoie « Origin: null ». À faire avant que l'app soit prête. */
+protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }]);
 const TICKETS_TEST = app.isPackaged ? '' : (process.argv.find(a => a.startsWith('--tickets-test=')) || '').slice('--tickets-test='.length);
 const TICKET_MAX = 1_000_000; /* octets : la limite du portail (413 au-delà) */
-function envoyerTicket(corps) {
+const TICKET_DELAI = 14000; /* échéance totale, sous la minuterie de 15 s du module (sa file prend le relais) */
+/* Le journal d'erreurs joint au ticket peut citer une adresse de la page (file:///C:/Users/<session>/…) :
+   on n'en garde que le nom du fichier. Le message écrit par la personne n'est pas touché. */
+const sansChemin = t => String(t)
+  .replace(/file:\/\/\/[^\s"'()<>]*/gi, m => m.split(/[?#]/)[0].split('/').pop() || 'fichier')
+  .replace(/\b[a-z]:[\/]+[^\s"'()<>]*/gi, m => m.split(/[\/]/).pop() || 'fichier');
+function nettoyerTicket(corps) {
+  try {
+    const o = JSON.parse(corps);
+    if (o && o.contexte && Array.isArray(o.contexte.erreurs)) o.contexte.erreurs = o.contexte.erreurs.map(sansChemin);
+    return JSON.stringify(o);
+  } catch { return corps; } /* pas du JSON : la boîte le refusera d'elle-même */
+}
+/* Par le réseau de Chromium (net d'Electron) : le proxy et les certificats de Windows, comme les dictées. */
+const envois = new Map(); /* id → requête en cours, pour l'arrêter quand la page coupe l'envoi */
+function envoyerTicket(corps, id) {
   return new Promise(resolve => {
-    const taille = Buffer.byteLength(corps);
-    if (taille > TICKET_MAX) return resolve({ statut: 413, texte: '' });
-    const u = new URL(TICKETS_TEST || TICKETS);
-    const req = require(u.protocol === 'http:' ? 'http' : 'https').request(u, {
-      method: 'POST',
-      timeout: 15000,
-      headers: { 'Content-Type': 'application/json', 'Content-Length': taille, Origin: 'app://verbe' },
-    }, res => {
+    corps = nettoyerTicket(corps);
+    if (Buffer.byteLength(corps) > TICKET_MAX) return resolve({ statut: 413, texte: '' });
+    let fini = false;
+    const finir = r => { if (fini) return; fini = true; clearTimeout(echeance); envois.delete(id); resolve(r); };
+    const req = net.request({ method: 'POST', url: TICKETS_TEST || TICKETS, origin: 'app://verbe', credentials: 'omit', useSessionCookies: false });
+    const echeance = setTimeout(() => { req.abort(); finir({ statut: 0, texte: '' }); }, TICKET_DELAI);
+    if (id) envois.set(id, () => { req.abort(); finir({ statut: 0, texte: '' }); });
+    req.setHeader('Content-Type', 'application/json');
+    req.setHeader('Origin', 'app://verbe');
+    req.on('response', res => {
       let texte = '';
-      res.setEncoding('utf8');
-      res.on('data', d => { if (texte.length < 20000) texte += d; });
-      res.on('end', () => resolve({ statut: res.statusCode || 0, texte }));
-      res.on('error', () => resolve({ statut: 0, texte: '' }));
+      res.on('data', d => { if (texte.length < 20000) texte += d.toString('utf8'); });
+      res.on('end', () => finir({ statut: res.statusCode || 0, texte }));
+      res.on('error', () => finir({ statut: 0, texte: '' }));
+      res.on('aborted', () => finir({ statut: 0, texte: '' }));
     });
-    req.on('timeout', () => req.destroy());
-    req.on('error', () => resolve({ statut: 0, texte: '' })); /* statut 0 : pas de réseau */
+    req.on('error', () => finir({ statut: 0, texte: '' })); /* statut 0 : pas de réseau */
+    req.on('abort', () => finir({ statut: 0, texte: '' }));
     req.end(corps);
   });
 }
-ipcMain.handle('verbe:ticket', (e, corps) => main && e.sender === main.webContents && typeof corps === 'string' ? envoyerTicket(corps) : { statut: 0, texte: '' });
+const depuisPrincipale = e => main && !main.isDestroyed() && e.sender === main.webContents;
+ipcMain.handle('verbe:ticket', (e, corps, id) => depuisPrincipale(e) && typeof corps === 'string' ? envoyerTicket(corps, typeof id === 'string' ? id.slice(0, 64) : '') : { statut: 0, texte: '' });
+ipcMain.on('verbe:ticket-annuler', (e, id) => { if (depuisPrincipale(e)) envois.get(String(id))?.(); });
 
 /* ---------- Mises à jour automatiques (electron-updater) ----------
    - source : les versions GitHub de landry160/verbe (latest.yml + Verbe-Setup.exe, voir README) ;

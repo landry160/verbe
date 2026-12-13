@@ -92,6 +92,9 @@ test('« Signaler un problème » : l’app envoie le ticket, avec son origine, 
   await principale.evaluate(() => new Promise(r => { addEventListener('hashchange', () => r(), { once: true }); location.hash = '#historique'; }));
   // Le module revérifie ses nouveautés après un changement de page et peut refermer un menu ouvert dans l'intervalle :
   // on rouvre au besoin (le premier clic sur « ? » est vérifié plus haut, sur une page au repos).
+  // Une erreur du journal qui cite l'adresse de la page (file:///C:/Users/<session>/…) : seul le nom du fichier part
+  // (avant d'ouvrir le tiroir : il montre ce qui part dès l'ouverture).
+  await principale.evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: `Échec du chargement de ${location.href}` })));
   const signaler = principale.getByRole('menuitem', { name: /Signaler/ });
   await expect(async () => {
     if (!(await signaler.isVisible())) await aide().click();
@@ -118,6 +121,7 @@ test('« Signaler un problème » : l’app envoie le ticket, avec son origine, 
   expect(corps.contexte.version).toBe(VERSION);
   expect(corps.contexte.ecran).toBe('/historique');
   expect(corps.capture, 'la capture de la fenêtre est jointe').toMatch(/^data:image\/(webp|png|jpeg);base64,/);
+  expect(corps.contexte.erreurs.some(e => /Échec du chargement de verbe\.html/.test(e)), 'l’erreur part, sans son chemin').toBe(true);
   expect(JSON.stringify(corps), 'aucun chemin du poste dans le ticket').not.toMatch(/file:|AppData|Users[\/]/i);
   expect(await principale.evaluate(() => localStorage.getItem('verbe.nv.tickets'))).toContain('VRB-42');
   await principale.keyboard.press('Escape');

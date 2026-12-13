@@ -17,7 +17,7 @@ describe('relayerTickets', () => {
     const envoyer = vi.fn<EnvoiBureau>(async () => ({ statut: 201, texte: '{"numero":"VRB-7"}' }));
     const { cible, natif } = monter(envoyer);
     const r = await cible.fetch(TICKETS, poster('{"message":"bonjour"}'));
-    expect(envoyer).toHaveBeenCalledWith('{"message":"bonjour"}');
+    expect(envoyer).toHaveBeenCalledWith('{"message":"bonjour"}', expect.any(String));
     expect(natif).not.toHaveBeenCalled();
     expect(r.status).toBe(201);
     expect(r.ok).toBe(true);
@@ -61,6 +61,20 @@ describe('relayerTickets', () => {
     const promesse = cible.fetch(TICKETS, poster(undefined, pendant.signal));
     pendant.abort();
     await expect(promesse).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('l’envoi coupé est arrêté aussi dans l’app, avec le même identifiant', async () => {
+    const envoyer = vi.fn<EnvoiBureau>(() => new Promise(() => {}));
+    const annuler = vi.fn();
+    const cible = { fetch: vi.fn() as unknown as typeof fetch };
+    relayerTickets(envoyer, cible, annuler);
+    const arret = new AbortController();
+    const promesse = cible.fetch(TICKETS, poster(undefined, arret.signal));
+    arret.abort();
+    await expect(promesse).rejects.toMatchObject({ name: 'AbortError' });
+    const id = envoyer.mock.calls[0][1];
+    expect(id).toMatch(/^t/);
+    expect(annuler).toHaveBeenCalledWith(id);
   });
 
   it('autre chose qu’un POST avec un texte n’est pas envoyé', async () => {

@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-7k3Nn7vi/m8Vn54+sxtDmnldLYOO8XbQLFbSpGyN1us='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-Bs135yws6Tq7OiPZT3VdijslNrUGFYDZzes3qduODxc='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -2974,13 +2974,15 @@ var nouveautes_default = {
 // src/lib/aide-verbe.ts
 /** La porte d'entrée des tickets du portail (la même adresse est écrite dans bureau/main.js). */
 var TICKETS = "https://mprlnedrtwhiikedyzjm.supabase.co/functions/v1/tickets";
+var compteur = 0;
+var nouvelId = () => `t${Date.now().toString(36)}-${compteur += 1}`;
 var coupe = () => new DOMException("Envoi coupé", "AbortError");
 /**
 * App Windows : la page s'ouvre en file://, une origine (« null ») que la boîte des tickets refuse. Le module envoie
 * avec fetch : seuls ses POST vers TICKETS passent par l'app (origine « app://verbe »), en rendant une vraie
 * Response ; tout autre appel garde le fetch du navigateur. Arrêter l'envoi rend une AbortError, comme fetch.
 */
-function relayerTickets(envoyer, cible = globalThis) {
+function relayerTickets(envoyer, cible = globalThis, annuler) {
 	const natif = cible.fetch.bind(cible);
 	cible.fetch = (entree, init) => {
 		if ((typeof entree === "string" ? entree : entree instanceof URL ? entree.href : entree.url) !== "https://mprlnedrtwhiikedyzjm.supabase.co/functions/v1/tickets") return natif(entree, init);
@@ -2988,10 +2990,14 @@ function relayerTickets(envoyer, cible = globalThis) {
 		const corps = init.body;
 		const arret = init.signal;
 		if (arret?.aborted) return Promise.reject(coupe());
+		const id = nouvelId();
 		return new Promise((ok, non) => {
-			const couper = () => non(coupe());
+			const couper = () => {
+				annuler?.(id);
+				non(coupe());
+			};
 			arret?.addEventListener("abort", couper, { once: true });
-			envoyer(corps).then((r) => {
+			envoyer(corps, id).then((r) => {
 				const s = Number(r?.statut);
 				if (!Number.isInteger(s) || s < 200 || s > 599) throw new TypeError("Pas de réseau");
 				ok(new Response(s === 204 || s === 205 || s === 304 ? null : String(r.texte ?? ""), {
@@ -3016,7 +3022,7 @@ function routeDeVerbe(hash) {
 function demarrerAideVerbe(o) {
 	reprendreAncienneMemoire(localStorage);
 	const relais = o.bureau ? o.envoyerTicket : void 0;
-	if (relais) relayerTickets(relais);
+	if (relais) relayerTickets(relais, globalThis, o.annulerTicket);
 	const signaler = !o.bureau || relais;
 	return demarrerNouveautes({
 		app: "verbe",
@@ -7639,7 +7645,8 @@ function init() {
 	const aide = IS_BUBBLE ? null : demarrerAideVerbe({
 		version: VERSION,
 		bureau: !!Desktop,
-		envoyerTicket: Desktop && Desktop.ticket ? (c) => Desktop.ticket(c) : void 0,
+		envoyerTicket: Desktop && Desktop.ticket ? (c, id) => Desktop.ticket(c, id) : void 0,
+		annulerTicket: Desktop && Desktop.ticketAnnuler ? (id) => Desktop.ticketAnnuler(id) : void 0,
 		dejaUtilise: DEJA_LA,
 		occupe: () => App.state !== "idle"
 	});
