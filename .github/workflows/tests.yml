@@ -1,10 +1,11 @@
 # Tests de Verbe à chaque envoi : la version web sous Linux (Chromium), la version bureau sous Windows (Electron).
 # Groq est simulé : aucun secret n'est nécessaire et rien ne part vers un vrai service.
+# Sur dev aussi : le bouclier lit ce résultat pour un commit déjà envoyé, au lieu de refaire les tests sur le poste.
 name: Tests
 
 on:
   push:
-    branches: [main]
+    branches: [dev, main]
   pull_request:
   workflow_dispatch:
 

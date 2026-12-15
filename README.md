@@ -234,7 +234,7 @@ npm run test:bureau               # l'app Electron (Windows)
   Le micro est un faux micro de Chromium qui joue des « syllabes » (un son continu serait effacé par l’anti-bruit).
 - Rien de personnel n'est touché : la version bureau tourne dans un profil à part (`--profil=`),
   aucune dictée ni aucun collage réel n'a lieu, et le presse-papiers est remis tel quel à la fin.
-- Sur GitHub, chaque envoi sur `main` lance les deux séries (`.github/workflows/tests.yml`) :
+- Sur GitHub, chaque envoi sur `dev` ou `main` lance les deux séries (`.github/workflows/tests.yml`) :
   la version web sous Linux, la version bureau sous Windows.
 
 ## Publier une version
