@@ -12,6 +12,13 @@ Lot « démarrage instantané + fin du charabia » fait, pas encore publié (ver
 - Mesures sur le portable : ouverture du micro 0,26 à 0,82 s, premier son jusqu'à 1,4 s plus tard,
   réveil du moteur de son 0,3 à 1,1 s.
 
+- Lot 2 (même jour) : micro préchauffé au lancement dans l'app Windows (`Rec.preheat`, ouvert puis
+  refermé au repos ; gardé ouvert avec « Toujours ») ; outils de Windows (collage, app au premier plan)
+  chargés au lancement ; Micro prêt « Toujours ».
+- Modèle : comparé sur 10 vraies dictées, `whisper-large-v3` n'est pas plus fidèle que `turbo`
+  (« 5 heures » → « 5 ans ») et il est plus lent : `turbo` reste par défaut. Les deux se trompent à des
+  endroits différents : le son est ambigu, la vraie cause est le micro de webcam.
+
 ## Prochaine étape
 Essayer pour vrai dans l'app Windows (`npm start`) : deux dictées de suite, la deuxième démarre
 sur-le-champ ; puis préparer la version 0.9.0 (skill `nouveautes`, bouclier, go de Landry).
@@ -21,9 +28,11 @@ sur-le-champ ; puis préparer la version 0.9.0 (skill `nouveautes`, bouclier, go
 2. Fin de dictée plus rapide : envoyer le son par morceaux pendant qu'on parle.
 3. Maintenir la touche pour parler, relâcher pour arrêter.
 4. Écran Dicter : la barre de voix chevauche le bas du gros micro, à séparer.
-5. Conseil au micro : son trop faible (micro de webcam loin) → proposer le casque.
+5. Conseil au micro : son trop faible (micro de webcam loin) → proposer le casque (le levier n° 1 de la fidélité).
+6. Essayer le filtre anti-bruit du micro coupé (peut aider Whisper) : à comparer sur de vraies dictées.
 
 ## Pièges
 - Le micro de webcam EMEET est le micro par défaut : son faible, source probable du charabia.
 - Casque Bluetooth gardé « prêt » : il reste en mode appel (son de musique moins bon) pendant ce temps.
-- Suite web : environ 13 min en local ; lancer en arrière-plan.
+- Tests : lancer avec `--workers=2` ; avec plus de tests à la fois, le portable chargé donne de faux échecs
+  (dicter « Historique », presse-papiers, mises à jour). Toujours `vite build` avant `playwright test`.

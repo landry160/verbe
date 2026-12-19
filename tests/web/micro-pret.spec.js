@@ -34,3 +34,13 @@ test('« Non » dans Réglages › Micro : le micro se ferme dès la fin de la d
   await dicter(page);
   expect(await page.evaluate(() => window.__piste.readyState)).toBe('ended');
 });
+
+test('« Toujours » : le micro reste ouvert sans minuterie, jusqu’à ce qu’on change d’avis', async ({ page }) => {
+  await ouvrir(page, { reglages: { ...REGLAGES, micWarm: 'always' } });
+  await dicter(page);
+  expect(await page.evaluate(() => window.__piste.readyState)).toBe('live');
+  expect(await page.evaluate(() => window.Verbe.Rec.warm && window.Verbe.Rec.warm.t)).toBe(0);
+  await page.evaluate(() => { location.hash = '#reglages/micro'; });
+  await page.click('[data-setting="micWarm"] button[data-value="0"]');
+  expect(await page.evaluate(() => window.__piste.readyState)).toBe('ended');
+});

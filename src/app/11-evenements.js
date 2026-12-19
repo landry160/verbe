@@ -80,6 +80,7 @@ function bind() {
      démarre aussi vite que les suivantes. */
   /* le moteur audio se prépare au repos, juste après l'ouverture (voir AudioEngine.prewarm) */
   AudioEngine.prewarm();
+  if (IS_BUBBLE) setTimeout(() => Rec.preheat().catch(e => console.warn('[Verbe] micro pas préchauffé', e?.name || e)), 1200);
   Island.shell.addEventListener('click', () => {
     const s = Island.state, d = Island.data;
     if (s === 'ready') App.toggle();
@@ -186,7 +187,7 @@ function bind() {
   for (const grp of $$('[data-setting]')) grp.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
     Settings.set(grp.dataset.setting, b.dataset.value);
-    if (grp.dataset.setting === 'micWarm' && !Number(b.dataset.value)) Rec.dropWarm();
+    if (grp.dataset.setting === 'micWarm' && !warmSec()) Rec.dropWarm();
     if (grp.dataset.setting === 'islandPos') Island.setPos(b.dataset.value);
     /* forme ou position : on la voit tout de suite (la vraie bulle dans le bureau) ;
        pendant un aperçu déjà lancé, l'animation change en direct */
@@ -299,7 +300,7 @@ function wireDesktop() {
   Desktop.on('history', () => loadHistory({ quiet: true }));
   Desktop.on('settings', () => {
     Settings.load();
-    if (!Number(Settings.d.micWarm) || (Rec.warm && Rec.warm.micId !== Settings.d.micId)) Rec.dropWarm(); /* Micro prêt coupé ou autre micro : il se ferme tout de suite */
+    if (!warmSec() || (Rec.warm && Rec.warm.micId !== Settings.d.micId)) Rec.dropWarm(); /* Micro prêt coupé ou autre micro : il se ferme tout de suite */
     Island.setPos(Settings.d.islandPos);
     /* position changée pendant que la bulle est visible : elle se déplace aussitôt */
     if (IS_BUBBLE && Island.state !== 'hidden') Desktop.bubble(Settings.d.islandPos || 'center');

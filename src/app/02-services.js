@@ -6,6 +6,7 @@ const PROVIDERS = {
   groq: {
     name: 'Groq', label: 'Groq · recommandé', kind: 'openai',
     url: 'https://api.groq.com/openai/v1/audio/transcriptions', test: 'https://api.groq.com/openai/v1/models',
+    /* « turbo » reste par défaut : comparé au modèle complet sur 10 vraies dictées (19 déc.), pas moins fidèle, et plus rapide */
     model: 'whisper-large-v3-turbo', models: ['whisper-large-v3-turbo', 'whisper-large-v3'],
     keyUrl: 'https://console.groq.com/keys', keyHint: 'gsk_…', keyCta: 'Obtenir une clé gratuite', maxBytes: 24e6,
     note: 'Le plus rapide. Gratuit jusqu’à 8 h d’audio par jour.',

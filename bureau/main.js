@@ -576,6 +576,8 @@ global.verbeMaj = { /* pour les tests */
 /* ---------- Démarrage ---------- */
 app.on('second-instance', () => showMain());
 app.whenReady().then(() => {
+  /* les outils de Windows (collage, app au premier plan) se chargent au repos, pas pendant la première dictée */
+  setTimeout(() => { loadKeyboard(); loadForeground(); }, 1500);
   /* en mode test, la page n'a pas accès au vrai presse-papiers non plus */
   const allow = ['media', 'clipboard-sanitized-write', 'clipboard-read', 'audioCapture'].filter(p => !ESSAI || !/clipboard/.test(p));
   session.defaultSession.setPermissionRequestHandler((wc, perm, cb) => cb(allow.includes(perm)));

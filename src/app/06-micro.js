@@ -125,6 +125,9 @@ class FreeRecognizer {
   abort() { this.running = false; try { this.r.abort(); } catch (e) { /* ignore */ } }
 }
 
+const MIC_BASE = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+/* Micro prêt : combien de secondes le micro reste ouvert après une dictée (Infinity : tant que Verbe tourne) */
+const warmSec = () => Settings.d.micWarm === 'always' ? Infinity : (Number(Settings.d.micWarm) || 0);
 const Rec = {
   active: false, stream: null, meter: null, node: null, mr: null, chunks: [], mime: '', t0: 0,
   frames: [], fallback: 0, free: null, onEnded: null, realm: null, voiced: 0, lastVoice: 0, warm: null, micOpen: '', noPark: false,
@@ -132,26 +135,43 @@ const Rec = {
      tard (mesuré le 19 déc.). Après une dictée, le micro reste donc ouvert le temps choisi (Réglages ›
      Micro) : la dictée suivante démarre sur-le-champ. Rien n'est enregistré pendant ce temps. */
   park(stream, realm, micId) {
-    const sec = Number(Settings.d.micWarm) || 0;
+    const sec = warmSec();
     const fermer = this.noPark; this.noPark = false;
     if (fermer || !sec || !stream.getAudioTracks().some(t => t.readyState === 'live')) { stream.getTracks().forEach(t => t.stop()); return; }
     this.dropWarm();
-    this.warm = { stream, realm, micId, t: setTimeout(() => this.dropWarm(), sec * 1000) };
+    this.warm = { stream, realm, micId, t: Number.isFinite(sec) ? setTimeout(() => this.dropWarm(), sec * 1000) : 0 };
   },
   dropWarm() {
     const w = this.warm; this.warm = null;
     if (w) { clearTimeout(w.t); w.stream.getTracks().forEach(t => t.stop()); }
   },
+  /* Préchauffage (app Windows) : au lancement, le tout premier micro ouvert met jusqu'à 1,8 s à donner
+     du son, contre 0,3 à 0,9 s ensuite (mesuré le 19 déc.). On l'ouvre donc une fois au repos, on attend
+     le premier son, puis on le referme ; avec Micro prêt « Toujours », il reste ouvert. Rien n'est enregistré. */
+  async preheat() {
+    if (this.active || this.warm || !navigator.mediaDevices?.getUserMedia) return;
+    const id = Settings.d.micId, W = activeWin();
+    const s = await W.navigator.mediaDevices.getUserMedia({ audio: id && id !== 'default' ? { ...MIC_BASE, deviceId: { exact: id } } : MIC_BASE });
+    if (this.active || this.warm || App.state !== 'idle') { s.getTracks().forEach(t => t.stop()); return; }
+    if (warmSec() === Infinity) { this.park(s, W, id); return; }
+    const ctx = await AudioEngine.getCtx(), src = ctx.createMediaStreamSource(s), an = ctx.createAnalyser();
+    src.connect(an);
+    const buf = new Float32Array(an.fftSize), t0 = now();
+    while (now() - t0 < 2000) { an.getFloatTimeDomainData(buf); if (buf.some(v => v !== 0)) break; await sleep(20); }
+    try { src.disconnect(); } catch (e) { /* ignore */ }
+    s.getTracks().forEach(t => t.stop());
+    AudioEngine.rest();
+  },
   async open() {
     const id = Settings.d.micId;
     this.micOpen = id;
-    const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
+    const base = MIC_BASE;
     /* Chrome n'ouvre le micro que pour la fenêtre qui a le focus : si la
        dictée part d'un clic dans la mini-fenêtre, on le demande par elle. */
     const W = activeWin(), md = W.navigator.mediaDevices;
     this.realm = W;
     const w = this.warm;
-    if (w && w.realm === W && w.micId === id && Number(Settings.d.micWarm) && w.stream.getAudioTracks().every(t => t.readyState === 'live')) {
+    if (w && w.realm === W && w.micId === id && warmSec() && w.stream.getAudioTracks().every(t => t.readyState === 'live')) {
       clearTimeout(w.t); this.warm = null; return w.stream;
     }
     this.dropWarm();

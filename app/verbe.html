@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-1tk/5GPMrVk8QW+Mb9sngVyHm2qjWX8YbeLhgXSDKOo='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-P0O/Lsy3DCXleS3fQ9+LzuE3ZeXodTcvvwUNZ9COTIY='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -4766,6 +4766,13 @@ var FreeRecognizer = class {
 		} catch (e) {}
 	}
 };
+var MIC_BASE = {
+	echoCancellation: true,
+	noiseSuppression: true,
+	autoGainControl: true,
+	channelCount: 1
+};
+var warmSec = () => Settings.d.micWarm === "always" ? Infinity : Number(Settings.d.micWarm) || 0;
 var Rec = {
 	active: false,
 	stream: null,
@@ -4786,7 +4793,7 @@ var Rec = {
 	micOpen: "",
 	noPark: false,
 	park(stream, realm, micId) {
-		const sec = Number(Settings.d.micWarm) || 0;
+		const sec = warmSec();
 		const fermer = this.noPark;
 		this.noPark = false;
 		if (fermer || !sec || !stream.getAudioTracks().some((t) => t.readyState === "live")) {
@@ -4798,7 +4805,7 @@ var Rec = {
 			stream,
 			realm,
 			micId,
-			t: setTimeout(() => this.dropWarm(), sec * 1e3)
+			t: Number.isFinite(sec) ? setTimeout(() => this.dropWarm(), sec * 1e3) : 0
 		};
 	},
 	dropWarm() {
@@ -4809,19 +4816,43 @@ var Rec = {
 			w.stream.getTracks().forEach((t) => t.stop());
 		}
 	},
+	async preheat() {
+		if (this.active || this.warm || !navigator.mediaDevices?.getUserMedia) return;
+		const id = Settings.d.micId, W = activeWin();
+		const s = await W.navigator.mediaDevices.getUserMedia({ audio: id && id !== "default" ? {
+			...MIC_BASE,
+			deviceId: { exact: id }
+		} : MIC_BASE });
+		if (this.active || this.warm || App.state !== "idle") {
+			s.getTracks().forEach((t) => t.stop());
+			return;
+		}
+		if (warmSec() === Infinity) {
+			this.park(s, W, id);
+			return;
+		}
+		const ctx = await AudioEngine.getCtx(), src = ctx.createMediaStreamSource(s), an = ctx.createAnalyser();
+		src.connect(an);
+		const buf = new Float32Array(an.fftSize), t0 = now();
+		while (now() - t0 < 2e3) {
+			an.getFloatTimeDomainData(buf);
+			if (buf.some((v) => v !== 0)) break;
+			await sleep(20);
+		}
+		try {
+			src.disconnect();
+		} catch (e) {}
+		s.getTracks().forEach((t) => t.stop());
+		AudioEngine.rest();
+	},
 	async open() {
 		const id = Settings.d.micId;
 		this.micOpen = id;
-		const base = {
-			echoCancellation: true,
-			noiseSuppression: true,
-			autoGainControl: true,
-			channelCount: 1
-		};
+		const base = MIC_BASE;
 		const W = activeWin(), md = W.navigator.mediaDevices;
 		this.realm = W;
 		const w = this.warm;
-		if (w && w.realm === W && w.micId === id && Number(Settings.d.micWarm) && w.stream.getAudioTracks().every((t) => t.readyState === "live")) {
+		if (w && w.realm === W && w.micId === id && warmSec() && w.stream.getAudioTracks().every((t) => t.readyState === "live")) {
 			clearTimeout(w.t);
 			this.warm = null;
 			return w.stream;
@@ -7172,6 +7203,7 @@ function bind() {
 	$("#mic").addEventListener("click", () => App.toggle());
 	$("#dock").addEventListener("click", () => App.toggle());
 	AudioEngine.prewarm();
+	if (IS_BUBBLE) setTimeout(() => Rec.preheat().catch((e) => console.warn("[Verbe] micro pas préchauffé", e?.name || e)), 1200);
 	Island.shell.addEventListener("click", () => {
 		const s = Island.state, d = Island.data;
 		if (s === "ready") App.toggle();
@@ -7406,7 +7438,7 @@ function bind() {
 		const b = e.target.closest("button");
 		if (!b) return;
 		Settings.set(grp.dataset.setting, b.dataset.value);
-		if (grp.dataset.setting === "micWarm" && !Number(b.dataset.value)) Rec.dropWarm();
+		if (grp.dataset.setting === "micWarm" && !warmSec()) Rec.dropWarm();
 		if (grp.dataset.setting === "islandPos") Island.setPos(b.dataset.value);
 		if (grp.dataset.setting === "islandPos" || grp.dataset.setting === "islandStyle") App.preview();
 		UI.renderSettings();
@@ -7593,7 +7625,7 @@ function wireDesktop() {
 	Desktop.on("history", () => loadHistory({ quiet: true }));
 	Desktop.on("settings", () => {
 		Settings.load();
-		if (!Number(Settings.d.micWarm) || Rec.warm && Rec.warm.micId !== Settings.d.micId) Rec.dropWarm();
+		if (!warmSec() || Rec.warm && Rec.warm.micId !== Settings.d.micId) Rec.dropWarm();
 		Island.setPos(Settings.d.islandPos);
 		if (IS_BUBBLE && Island.state !== "hidden") Desktop.bubble(Settings.d.islandPos || "center");
 		UI.renderShortcut();
@@ -9104,12 +9136,13 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
               </div>
             </div>
             <div class="srow srow-stack">
-              <div class="srow-t"><span class="flabel" id="micwarm-label">Micro prêt</span><p class="help">Après une dictée, le micro reste ouvert un moment : la suivante démarre sur-le-champ. Rien n’est enregistré entre deux dictées ; Windows montre simplement que le micro est ouvert.</p></div>
+              <div class="srow-t"><span class="flabel" id="micwarm-label">Micro prêt</span><p class="help">Après une dictée, le micro reste ouvert un moment : la suivante démarre sur-le-champ. « Toujours » : ouvert tant que Verbe tourne, chaque dictée part tout de suite. Rien n’est enregistré entre deux dictées ; Windows montre simplement que le micro est ouvert.</p></div>
               <div class="srow-c">
                 <div class="seg" role="group" aria-labelledby="micwarm-label" data-setting="micWarm">
                   <button type="button" data-value="0">Non</button>
                   <button type="button" data-value="120">2 min</button>
                   <button type="button" data-value="600">10 min</button>
+                  <button type="button" data-value="always">Toujours</button>
                 </div>
               </div>
             </div>
