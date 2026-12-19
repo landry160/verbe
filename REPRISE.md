@@ -20,8 +20,9 @@ Lot « démarrage instantané + fin du charabia » fait, pas encore publié (ver
   endroits différents : le son est ambigu, la vraie cause est le micro de webcam.
 
 ## Prochaine étape
-Essayer pour vrai dans l'app Windows (`npm start`) : deux dictées de suite, la deuxième démarre
-sur-le-champ ; puis préparer la version 0.9.0 (skill `nouveautes`, bouclier, go de Landry).
+v0.9.0 PUBLIÉE le 19 déc. (bouclier vert, CI verte, installée sur le portable). À faire par Landry :
+passer le ticket VRB-1 à « Réglé dans 0.9.0 » (console du portail › Tickets). Puis le lot suivant
+ci-dessous (pré-écoute, en premier).
 
 ## Ensuite (proposé, pas commencé)
 1. Pré-écoute : garder la dernière seconde quand le micro est prêt, pour parler en appuyant.
@@ -34,5 +35,9 @@ sur-le-champ ; puis préparer la version 0.9.0 (skill `nouveautes`, bouclier, go
 ## Pièges
 - Le micro de webcam EMEET est le micro par défaut : son faible, source probable du charabia.
 - Casque Bluetooth gardé « prêt » : il reste en mode appel (son de musique moins bon) pendant ce temps.
+- Écran verrouillé : Windows refuse le presse-papiers, le test « après un collage » échoue (même sur
+  l'ancienne version). Pousser `dev` : la CI de GitHub fait les tests et le bouclier lit son résultat.
+- Bouclier : toujours `--dossier` vers cette copie ; le registre pointe encore sur `Documents\verbe`
+  (vieille copie, une semaine de retard).
 - Tests : lancer avec `--workers=2` ; avec plus de tests à la fois, le portable chargé donne de faux échecs
   (dicter « Historique », presse-papiers, mises à jour). Toujours `vite build` avant `playwright test`.
