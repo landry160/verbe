@@ -2,6 +2,22 @@
   "app": "verbe",
   "versions": [
     {
+      "version": "0.9.1",
+      "date": "2026-12-19",
+      "resume": "Plus de souffle dans le casque Bluetooth, et un conseil quand ton micro t’entend mal",
+      "pages": [],
+      "aussi": [
+        {
+          "genre": "nouveau",
+          "texte": "Ta voix arrive faible plusieurs fois de suite ? Verbe te conseille de rapprocher le micro ou de prendre ton casque."
+        },
+        {
+          "genre": "corrige",
+          "texte": "Casque Bluetooth : plus de souffle après la dictée. Son micro se ferme tout de suite, le casque quitte le mode appel."
+        }
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-19",
       "resume": "La dictée démarre sur-le-champ, sans mots chinois inventés",

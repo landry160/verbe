@@ -20,7 +20,7 @@ Lot « démarrage instantané + fin du charabia » fait, pas encore publié (ver
   endroits différents : le son est ambigu, la vraie cause est le micro de webcam.
 
 ## Prochaine étape
-v0.9.0 PUBLIÉE le 19 déc. Sur `dev` depuis (pas publié) : le **conseil au micro**. Après 3 dictées
+v0.9.1 (19 déc.) : casque Bluetooth sans mode appel, et le **conseil au micro**. Après 3 dictées
 faibles sur les 5 dernières (voix sous −30 dB, au 90e centile), Verbe conseille de rapprocher le micro
 ou de prendre le casque, au plus une fois par semaine (bulle : une ligne ; fenêtre : un avis avec
 « Choisir le micro »). Le seuil −30 dB est une estimation : à confirmer sur de vraies dictées de Landry
@@ -37,6 +37,8 @@ ou de prendre le casque, au plus une fois par semaine (bulle : une ligne ; fenê
   au WAV (fichiers 8 fois plus gros, envoi plus lent).
 
 ## Pièges
+- Casque Bluetooth (« Casque (WH2037A Hands-Free) ») : micro ouvert = mode appel, souffle continu. Depuis
+  0.9.1, son micro se ferme après chaque dictée et n'est pas préchauffé (`isBluetooth`, 06-micro.js).
 - Le micro de webcam EMEET est le micro par défaut : son faible, source probable du charabia.
 - Casque Bluetooth gardé « prêt » : il reste en mode appel (son de musique moins bon) pendant ce temps.
 - Écran verrouillé : Windows refuse le presse-papiers, le test « après un collage » échoue (même sur

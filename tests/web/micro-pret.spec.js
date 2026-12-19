@@ -44,3 +44,17 @@ test('« Toujours » : le micro reste ouvert sans minuterie, jusqu’à ce qu’
   await page.click('[data-setting="micWarm"] button[data-value="0"]');
   expect(await page.evaluate(() => window.__piste.readyState)).toBe('ended');
 });
+
+test('casque Bluetooth (« Hands-Free ») : le micro se ferme dès la fin de la dictée, pas de mode appel', async ({ page }) => {
+  await ouvrir(page, { reglages: { ...REGLAGES } });
+  await page.evaluate(() => {
+    const md = navigator.mediaDevices, gum = md.getUserMedia.bind(md);
+    md.getUserMedia = async c => {
+      const s = await gum(c);
+      Object.defineProperty(s.getAudioTracks()[0], 'label', { value: 'Casque (WH2037A Hands-Free)' });
+      return s;
+    };
+  });
+  await dicter(page);
+  expect(await page.evaluate(() => window.__piste.readyState)).toBe('ended');
+});

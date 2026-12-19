@@ -127,6 +127,9 @@ class FreeRecognizer {
 
 const MIC_BASE = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
 /* Micro prêt : combien de secondes le micro reste ouvert après une dictée (Infinity : tant que Verbe tourne) */
+/* Casque Bluetooth : tant que son micro est ouvert, Windows le garde en « mode appel » (souffle continu,
+   son moins bon ; signalé le 19 déc.). Son micro se referme donc dès la fin de la dictée, sans micro prêt. */
+const isBluetooth = label => /hands-?free|mains[- ]libres|bluetooth|\bAG Audio\b/i.test(String(label || ''));
 const warmSec = () => Settings.d.micWarm === 'always' ? Infinity : (Number(Settings.d.micWarm) || 0);
 const Rec = {
   active: false, stream: null, meter: null, node: null, mr: null, chunks: [], mime: '', t0: 0,
@@ -137,7 +140,7 @@ const Rec = {
   park(stream, realm, micId) {
     const sec = warmSec();
     const fermer = this.noPark; this.noPark = false;
-    if (fermer || !sec || !stream.getAudioTracks().some(t => t.readyState === 'live')) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (fermer || !sec || !stream.getAudioTracks().some(t => t.readyState === 'live') || stream.getAudioTracks().some(t => isBluetooth(t.label))) { stream.getTracks().forEach(t => t.stop()); return; }
     this.dropWarm();
     this.warm = { stream, realm, micId, t: Number.isFinite(sec) ? setTimeout(() => this.dropWarm(), sec * 1000) : 0 };
   },
@@ -151,6 +154,8 @@ const Rec = {
   async preheat() {
     if (this.active || this.warm || !navigator.mediaDevices?.getUserMedia) return;
     const id = Settings.d.micId, W = activeWin();
+    if (!Mics.ready) await Mics.refresh();
+    if (isBluetooth(Mics.list.find(d => d.deviceId === (id || 'default'))?.label)) return; /* pas de mode appel au lancement */
     const s = await W.navigator.mediaDevices.getUserMedia({ audio: id && id !== 'default' ? { ...MIC_BASE, deviceId: { exact: id } } : MIC_BASE });
     if (this.active || this.warm || App.state !== 'idle') { s.getTracks().forEach(t => t.stop()); return; }
     if (warmSec() === Infinity) { this.park(s, W, id); return; }

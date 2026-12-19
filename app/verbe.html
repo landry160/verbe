@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-MptXH/VjwF+xNN4aGUunNtYuJbjS6T8xXZf/7sGrhx8='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-djOLJ6/mpGX6l+/+1JFocjmpjabOY/R6iI8aqE6qHMo='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -2765,6 +2765,19 @@ var nouveautes_default = {
 	app: "verbe",
 	versions: [
 		{
+			"version": "0.9.1",
+			"date": "2026-12-19",
+			"resume": "Plus de souffle dans le casque Bluetooth, et un conseil quand ton micro t’entend mal",
+			"pages": [],
+			"aussi": [{
+				"genre": "nouveau",
+				"texte": "Ta voix arrive faible plusieurs fois de suite ? Verbe te conseille de rapprocher le micro ou de prendre ton casque."
+			}, {
+				"genre": "corrige",
+				"texte": "Casque Bluetooth : plus de souffle après la dictée. Son micro se ferme tout de suite, le casque quitte le mode appel."
+			}]
+		},
+		{
 			"version": "0.9.0",
 			"date": "2026-12-19",
 			"resume": "La dictée démarre sur-le-champ, sans mots chinois inventés",
@@ -4828,6 +4841,7 @@ var MIC_BASE = {
 	autoGainControl: true,
 	channelCount: 1
 };
+var isBluetooth = (label) => /hands-?free|mains[- ]libres|bluetooth|\bAG Audio\b/i.test(String(label || ""));
 var warmSec = () => Settings.d.micWarm === "always" ? Infinity : Number(Settings.d.micWarm) || 0;
 var Rec = {
 	active: false,
@@ -4852,7 +4866,7 @@ var Rec = {
 		const sec = warmSec();
 		const fermer = this.noPark;
 		this.noPark = false;
-		if (fermer || !sec || !stream.getAudioTracks().some((t) => t.readyState === "live")) {
+		if (fermer || !sec || !stream.getAudioTracks().some((t) => t.readyState === "live") || stream.getAudioTracks().some((t) => isBluetooth(t.label))) {
 			stream.getTracks().forEach((t) => t.stop());
 			return;
 		}
@@ -4875,6 +4889,8 @@ var Rec = {
 	async preheat() {
 		if (this.active || this.warm || !navigator.mediaDevices?.getUserMedia) return;
 		const id = Settings.d.micId, W = activeWin();
+		if (!Mics.ready) await Mics.refresh();
+		if (isBluetooth(Mics.list.find((d) => d.deviceId === (id || "default"))?.label)) return;
 		const s = await W.navigator.mediaDevices.getUserMedia({ audio: id && id !== "default" ? {
 			...MIC_BASE,
 			deviceId: { exact: id }
@@ -7787,7 +7803,7 @@ function wireUpdates() {
 	$("#maj-verifier").addEventListener("click", () => Desktop.checkUpdate().then(render));
 	$("#maj-redemarrer").addEventListener("click", () => Desktop.installUpdate());
 }
-var VERSION = "0.9.0";
+var VERSION = "0.9.1";
 var DEJA_LA = (() => {
 	try {
 		return !!localStorage.getItem("verbe.reglages.v1") || !!localStorage.getItem("verbe.nouveautes");
@@ -9225,7 +9241,7 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
               </div>
             </div>
             <div class="srow srow-stack">
-              <div class="srow-t"><span class="flabel" id="micwarm-label">Micro prêt</span><p class="help">Après une dictée, le micro reste ouvert : la suivante démarre sur-le-champ. Rien n’est enregistré entre deux dictées ; Windows montre seulement que le micro est ouvert.</p></div>
+              <div class="srow-t"><span class="flabel" id="micwarm-label">Micro prêt</span><p class="help">Après une dictée, le micro reste ouvert : la suivante démarre sur-le-champ. Rien n’est enregistré entre deux dictées ; Windows montre seulement que le micro est ouvert. Casque Bluetooth : le micro se ferme après chaque dictée (sinon le casque reste en mode appel).</p></div>
               <div class="srow-c">
                 <div class="seg" role="group" aria-labelledby="micwarm-label" data-setting="micWarm">
                   <button type="button" data-value="0">Non</button>
