@@ -28,6 +28,11 @@ ou de prendre le casque, au plus une fois par semaine (bulle : une ligne ; fenê
 À faire par Landry : passer le ticket VRB-1 à « Réglé dans 0.9.0 » (console du portail › Tickets).
 
 ## Ensuite (proposé, pas commencé)
+0. **Prochain lot, demandé le 19 déc. : « Mes signalements ».** Après « Signaler un problème », on ne revoit
+   plus son ticket dans l'app. Ajouter dans le menu « ? » (en haut à droite) la liste de mes tickets :
+   numéro, date, ce que j'ai écrit, où il en est (reçu, en cours, réglé dans X). Le module garde déjà les
+   numéros sur l'appareil (`stockage 'tickets'`) ; il manque l'écran et la lecture de l'état chez la console.
+   À faire dans le skill `nouveautes` (pas dans la copie de Verbe), puis recopier dans **toutes** les apps.
 1. Fin de dictée plus rapide : envoyer le son par morceaux pendant qu'on parle.
 2. Maintenir la touche pour parler, relâcher pour arrêter.
 3. Écran Dicter : la barre de voix chevauche le bas du gros micro, à séparer.
