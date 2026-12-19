@@ -26,7 +26,7 @@ export function masquer(texte: unknown, max = 300): string {
     .replace(/\bBearer\s+[\w.~+/-]+=*/gi, 'Bearer [jeton]')
     .replace(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/gi, '[courriel]')
     .replace(/\b[A-Za-z0-9_-]{32,}\b/g, '[jeton]')
-    .replace(/(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g, '[téléphone]')
+    .replace(/(^|\D)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g, '$1[téléphone]')   // sans recherche en arrière : iOS < 16.4
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, max);

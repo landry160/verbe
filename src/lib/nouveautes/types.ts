@@ -148,9 +148,43 @@ export interface EnAttente {
   depuis: string;
 }
 
+/** Où en est un ticket, tel que le serveur le dit ; « ferme » : le serveur ne le connaît plus (effacé après 12 mois). */
+export type EtatTicket = 'recu' | 'en_cours' | 'regle' | 'pas_retenu' | 'doublon' | 'ferme';
+
+/** Un ticket envoyé depuis cet appareil (« Mes signalements »). Rien ne quitte l'appareil, sauf numero et cle.
+ *  Gardé à la déconnexion (« Tu l'avais signalé ») : aucun texte ici, ils vont dans TextesTickets. */
 export interface MonTicket {
   numero: string;
   date: string;
+  /** La clé de l'envoi : la preuve qui permet de lire son état. Absente des tickets gardés avant « Mes signalements ». */
+  cle?: string;
+  type?: TypeMessage;
+  /** Le dernier état connu, avec sa version (réglé) ou le ticket d'origine (doublon). */
+  etat?: EtatTicket;
+  version?: string;
+  doublon?: string;
+  /** L'état (ou la réponse) a changé depuis la dernière fois que la personne a ouvert la liste. */
+  change?: boolean;
+}
+
+/** Par numéro : le début du message et la réponse écrite dans la console (« Répondre »). Clé « textes », effacée
+ *  avec la session (pas dans clesGardees) : sur un ordinateur partagé, la personne suivante ne les voit pas. */
+export type TextesTickets = Record<string, { extrait?: string; reponse?: string }>;
+
+/** Une ligne de « Mes signalements » : un ticket, ou un message qui attend le réseau. */
+export interface LigneSignalement {
+  numero: string | null;
+  date: string;
+  type: TypeMessage | null;
+  extrait: string;
+  /** envoye : un ticket gardé avant « Mes signalements », sans clé : on ne peut pas lire son état. */
+  etat: EtatTicket | 'attente' | 'envoye';
+  version?: string;
+  doublon?: string;
+  /** Réglé : la version réglée est déjà celle de l'app (ou plus vieille). */
+  dansTaVersion?: boolean;
+  reponse?: string;
+  change?: boolean;
 }
 
 export interface OptionsSignaler {
@@ -218,6 +252,11 @@ export interface Nouveautes {
   ouvrirHistorique(): Promise<void>;
   lancerVisite(ref?: string): Promise<void>;
   ouvrirSignaler(): void;
+  /** « Mes signalements » : les tickets envoyés depuis cet appareil et où ils en sont. */
+  ouvrirMesSignalements(): void;
   mesTickets(): string[];
+  /** À appeler à la déconnexion : efface de l'appareil le début des messages et les réponses de « Mes signalements »
+   *  (un ordinateur peut être partagé). Les numéros restent, pour « Tu l'avais signalé ». */
+  oublierSession(): void;
   arreter(): void;
 }

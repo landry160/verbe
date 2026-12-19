@@ -1,7 +1,8 @@
 // Module « nouveautes » : la logique pure (aucun accès à la page), testée avec node:test.
 
 import type {
-  AussiMontre, Contenu, Cote, Decision, EnAttente, EtapeVisite, FichierNouveautes, Place, Rect, VersionNouveautes, Visite,
+  AussiMontre, Contenu, Cote, Decision, EnAttente, EtapeVisite, EtatTicket, FichierNouveautes, LigneSignalement, Message, MonTicket,
+  Place, Rect, TextesTickets, TypeMessage, VersionNouveautes, Visite,
 } from './types.ts';
 
 // ---------------------------------------------------------------------------
@@ -257,4 +258,169 @@ export function ajouterALaFile(file: EnAttente[], corps: EnAttente['corps'], mai
   const propre = purgerFile(file, maintenant);
   propre.push({ corps: { ...corps, capture: null }, depuis: new Date(maintenant).toISOString() });
   return propre.slice(-FILE_MAX);
+}
+
+// ---------------------------------------------------------------------------
+// Mes signalements : les tickets gardés sur l'appareil, et leur état lu chez le serveur.
+// Deux clés : « tickets » (numéro, date, clé, type, état : gardée à la déconnexion, pour « Tu l'avais signalé ») et
+// « textes » (début du message, réponse de la console : effacée avec la session, un ordinateur peut être partagé).
+// ---------------------------------------------------------------------------
+
+export const TICKETS_MAX = 50;
+export const EXTRAIT_MAX = 90;
+export const REPONSE_MAX = 2000;
+const NUMERO = /^[A-Z]{2,4}-\d+$/;
+const ETATS: EtatTicket[] = ['recu', 'en_cours', 'regle', 'pas_retenu', 'doublon', 'ferme'];
+const TYPES: TypeMessage[] = ['probleme', 'idee', 'question'];
+const VERSION = /^\d+\.\d+\.\d+$/;
+
+/** Le jour, à l'heure de l'appareil (« 2026-12-19 ») : un envoi à 20 h à Montréal n'est pas daté du lendemain. */
+export function jourLocal(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/** Le début du message, sur une ligne : de quoi le reconnaître, pas plus. */
+export function extrait(message: string, max = EXTRAIT_MAX): string {
+  const t = String(message ?? '').replace(/\s+/g, ' ').trim();
+  return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
+}
+
+/** Les tickets gardés, nettoyés : un format ancien ({ numero, date }) reste lisible, le reste est jeté. */
+export function lireMesTickets(brut: unknown): MonTicket[] {
+  if (!Array.isArray(brut)) return [];
+  const sortie: MonTicket[] = [];
+  for (const x of brut) {
+    if (!x || typeof x !== 'object') continue;
+    const t = x as Record<string, unknown>;
+    if (typeof t.numero !== 'string' || !NUMERO.test(t.numero) || sortie.some((y) => y.numero === t.numero)) continue;
+    const propre: MonTicket = { numero: t.numero, date: typeof t.date === 'string' ? t.date.slice(0, 10) : '' };
+    if (typeof t.cle === 'string' && t.cle.length <= 80) propre.cle = t.cle;
+    if (TYPES.includes(t.type as TypeMessage)) propre.type = t.type as TypeMessage;
+    if (ETATS.includes(t.etat as EtatTicket)) propre.etat = t.etat as EtatTicket;
+    if (typeof t.version === 'string' && VERSION.test(t.version)) propre.version = t.version;
+    if (typeof t.doublon === 'string' && NUMERO.test(t.doublon)) propre.doublon = t.doublon;
+    if (t.change === true) propre.change = true;
+    sortie.push(propre);
+  }
+  return sortie.slice(-TICKETS_MAX);
+}
+
+/** Les textes gardés (par numéro), nettoyés. */
+export function lireTextes(brut: unknown): TextesTickets {
+  const sortie: TextesTickets = {};
+  if (!brut || typeof brut !== 'object' || Array.isArray(brut)) return sortie;
+  for (const [numero, v] of Object.entries(brut as Record<string, unknown>).slice(-TICKETS_MAX)) {
+    if (!NUMERO.test(numero) || !v || typeof v !== 'object') continue;
+    const x = v as Record<string, unknown>;
+    const t: { extrait?: string; reponse?: string } = {};
+    if (typeof x.extrait === 'string' && x.extrait.trim()) t.extrait = extrait(x.extrait);
+    if (typeof x.reponse === 'string' && x.reponse.trim()) t.reponse = x.reponse.trim().slice(0, REPONSE_MAX);
+    if (t.extrait || t.reponse) sortie[numero] = t;
+  }
+  return sortie;
+}
+
+/** Ajoute le ticket qui vient d'être reçu (une seule fois par numéro), avec sa clé : c'est elle qui ouvre son état. */
+export function noterTicket(liste: MonTicket[], numero: string, corps: Pick<Message, 'cle' | 'type'> | null, maintenant = Date.now()): MonTicket[] {
+  const propre = lireMesTickets(liste);
+  if (!NUMERO.test(numero) || propre.some((x) => x.numero === numero)) return propre;
+  const t: MonTicket = { numero, date: jourLocal(maintenant), etat: 'recu' };
+  if (corps) {
+    t.cle = corps.cle;
+    t.type = corps.type;
+  }
+  propre.push(t);
+  return propre.slice(-TICKETS_MAX);
+}
+
+/** Garde le début du message d'un ticket, à part (effacé avec la session). */
+export function noterTexte(textes: TextesTickets, numero: string, message: string): TextesTickets {
+  const propre = lireTextes(textes);
+  if (NUMERO.test(numero) && message.trim()) propre[numero] = { ...propre[numero], extrait: extrait(message) };
+  return lireTextes(propre);
+}
+
+/** Ce que l'on demande au serveur : le numéro et la clé de chaque ticket qui en a une. Jamais un texte. */
+export function demandeEtats(app: string, liste: MonTicket[]): { app: string; etat: Array<{ numero: string; cle: string }> } | null {
+  const etat = lireMesTickets(liste).filter((t) => t.cle).map((t) => ({ numero: t.numero, cle: t.cle as string }));
+  return etat.length ? { app, etat } : null;
+}
+
+/**
+ * Applique la réponse du serveur ({ tickets: [{ numero, statut, version?, doublon?, reponse? }] }) aux tickets DEMANDÉS
+ * (`demandes`) : chacun prend son état ; un ticket demandé que le serveur ne rend pas n'existe plus chez lui (« ferme »,
+ * et ses textes s'effacent). Un ticket noté pendant la demande n'est pas touché. Rend null si la réponse est illisible
+ * (on garde les derniers états connus). Un état ou une réponse qui change est marqué « change » jusqu'à l'ouverture.
+ */
+export function appliquerEtats(liste: MonTicket[], textes: TextesTickets, reponse: unknown, demandes: readonly string[]): { tickets: MonTicket[]; textes: TextesTickets } | null {
+  const lignes = (reponse as { tickets?: unknown } | null)?.tickets;
+  if (!Array.isArray(lignes)) return null;
+  const demande = new Set(demandes);
+  const lus = new Map<string, { etat: EtatTicket; version?: string; doublon?: string; reponse?: string }>();
+  for (const x of lignes) {
+    const r = (x ?? {}) as Record<string, unknown>;
+    if (typeof r.numero !== 'string' || !demande.has(r.numero) || !ETATS.includes(r.statut as EtatTicket) || r.statut === 'ferme') continue;
+    lus.set(r.numero, {
+      etat: r.statut as EtatTicket,
+      ...(typeof r.version === 'string' && VERSION.test(r.version) ? { version: r.version } : {}),
+      ...(typeof r.doublon === 'string' && NUMERO.test(r.doublon) ? { doublon: r.doublon } : {}),
+      ...(typeof r.reponse === 'string' && r.reponse.trim() ? { reponse: r.reponse.trim().slice(0, REPONSE_MAX) } : {}),
+    });
+  }
+  const sortieTextes = lireTextes(textes);
+  const tickets = lireMesTickets(liste).map((t) => {
+    if (!t.cle || !demande.has(t.numero)) return t;
+    const lu = lus.get(t.numero) ?? { etat: 'ferme' as EtatTicket };
+    const suivant: MonTicket = { ...t, etat: lu.etat };
+    delete suivant.version;
+    delete suivant.doublon;
+    if (lu.version) suivant.version = lu.version;
+    if (lu.doublon) suivant.doublon = lu.doublon;
+    const avantReponse = sortieTextes[t.numero]?.reponse;
+    if ((t.etat ?? 'recu') !== lu.etat || (lu.etat === 'regle' && t.version !== lu.version) || (!!lu.reponse && lu.reponse !== avantReponse)) suivant.change = true;
+    if (lu.etat === 'ferme') delete sortieTextes[t.numero];
+    else {
+      const tx = { ...sortieTextes[t.numero] };
+      if (lu.reponse) tx.reponse = lu.reponse;
+      else delete tx.reponse;
+      if (tx.extrait || tx.reponse) sortieTextes[t.numero] = tx;
+      else delete sortieTextes[t.numero];
+    }
+    return suivant;
+  });
+  return { tickets, textes: sortieTextes };
+}
+
+/** Les lignes de la liste, de la plus récente à la plus ancienne : d'abord ce qui attend le réseau, puis les tickets. */
+export function lignesSignalements(liste: MonTicket[], textes: TextesTickets, file: EnAttente[], versionApp: string, maintenant = Date.now()): LigneSignalement[] {
+  const tx = lireTextes(textes);
+  const attente: LigneSignalement[] = purgerFile(file, maintenant).reverse().map((e) => ({
+    numero: null,
+    date: jourLocal(Date.parse(e.depuis)),
+    type: TYPES.includes(e.corps.type) ? e.corps.type : null,
+    extrait: extrait(e.corps.message),
+    etat: 'attente',
+  }));
+  const tickets: LigneSignalement[] = lireMesTickets(liste).reverse().map((t) => {
+    const x = tx[t.numero];
+    return {
+      numero: t.numero,
+      date: t.date,
+      type: t.type ?? null,
+      extrait: x?.extrait ?? '',
+      // Gardé avant « Mes signalements » (sans clé) : on sait seulement qu'il est parti.
+      etat: t.etat ?? (t.cle ? 'recu' : 'envoye'),
+      ...(t.version ? { version: t.version, dansTaVersion: comparerVersions(t.version, versionApp) <= 0 } : {}),
+      ...(t.doublon ? { doublon: t.doublon } : {}),
+      ...(x?.reponse ? { reponse: x.reponse } : {}),
+      ...(t.change ? { change: true } : {}),
+    };
+  });
+  return [...attente, ...tickets];
+}
+
+/** Combien de tickets ont changé d'état depuis la dernière ouverture de la liste (la pastille du menu). */
+export function etatsChanges(liste: MonTicket[]): number {
+  return lireMesTickets(liste).filter((t) => t.change).length;
 }

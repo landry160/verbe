@@ -2,7 +2,7 @@
 
 import type { ContexteUI } from './types.ts';
 import type { NomIcone } from './dom.ts';
-import { el, icone, telephone } from './dom.ts';
+import { agrandissement, el, icone, telephone } from './dom.ts';
 import { cacherCouche, montrerCouche } from './visite.ts';
 
 export interface ItemMenu {
@@ -110,15 +110,17 @@ export function ouvrirMenu(
   if (telephone()) {
     menu.classList.add('nv-menu-tel');
   } else {
+    // Tout en pixels de l'écran, puis ramené à l'échelle de la page au moment d'écrire (page agrandie : dom.ts).
+    const k = agrandissement(menu);
     const r = bouton.getBoundingClientRect();
-    const mw = menu.offsetWidth;
-    const mh = menu.offsetHeight;
-    const vw = document.documentElement.clientWidth || innerWidth;
+    const mw = menu.offsetWidth * k;
+    const mh = menu.offsetHeight * k;
+    const vw = document.documentElement.getBoundingClientRect().width || innerWidth;
     const left = Math.min(vw - mw - 8, Math.max(8, r.right - mw));
     let top = r.bottom + 8;
     if (top + mh > innerHeight - 8) top = Math.max(8, r.top - 8 - mh);
-    menu.style.left = px(left);
-    menu.style.top = px(top);
+    menu.style.left = px(left / k);
+    menu.style.top = px(top / k);
   }
   choix[0]?.focus({ preventScroll: true });
   return fermer;

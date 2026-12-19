@@ -1,7 +1,9 @@
 // Module « nouveautes » : la mémoire de l'appareil (localStorage), clés « <app>.nv.* ».
 // La déconnexion de l'app ne doit PAS effacer ces clés : voir clesGardees().
 
-const NOMS = ['vu', 'avant', 'visites', 'tickets', 'file'] as const;
+const NOMS = ['vu', 'avant', 'visites', 'tickets', 'file', 'annonces', 'textes'] as const;
+// Effacées avec la session de l'app : les textes de « Mes signalements » (un ordinateur peut être partagé).
+const SESSION: readonly NomCle[] = ['textes'];
 export type NomCle = (typeof NOMS)[number];
 
 export interface Stockage {
@@ -12,7 +14,7 @@ export interface Stockage {
 
 /** Les clés à garder quand l'app vide sa mémoire à la déconnexion. */
 export function clesGardees(app: string): string[] {
-  return NOMS.map((n) => `${app}.nv.${n}`);
+  return NOMS.filter((n) => !SESSION.includes(n)).map((n) => `${app}.nv.${n}`);
 }
 
 function zoneSure(): Storage | null {

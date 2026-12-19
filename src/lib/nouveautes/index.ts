@@ -2,9 +2,9 @@
 // Le chef d'orchestre : accueil, puis nouveautés, puis visite ; une seule chose ouverte à la fois ; jamais pendant une saisie,
 // en démo ou sur une page exclue ; toute attente est bornée.
 
-import type { Contenu, ContexteUI, FichierNouveautes, MonTicket, Nouveautes, OptionsNouveautes, Theme, Visite } from './types.ts';
+import type { Contenu, ContexteUI, EnAttente, FichierNouveautes, Nouveautes, OptionsNouveautes, Theme, Visite } from './types.ts';
 import type { ItemMenu } from './aide.ts';
-import { contenuManuel, decider, normaliser, routeExclue, trouverVisite, versionCourte } from './logique.ts';
+import { contenuManuel, decider, etatsChanges, lireMesTickets, normaliser, purgerFile, routeExclue, trouverVisite, versionCourte } from './logique.ts';
 import { creerStockage } from './stockage.ts';
 import { demarrerJournal } from './journal.ts';
 import { fusionnerTextes } from './textes.ts';
@@ -13,6 +13,7 @@ import { ouvrirAccueil, ouvrirFenetre } from './fenetre.ts';
 import { lancerVisite as jouerVisite } from './visite.ts';
 import { ouvrirMenu, preparerBouton } from './aide.ts';
 import { ouvrirSignaler as ouvrirTiroir, viderFile } from './signaler.ts';
+import { ouvrirMesSignalements as ouvrirListe, rafraichirSiVieux } from './signalements.ts';
 
 export type * from './types.ts';
 export { clesGardees } from './stockage.ts';
@@ -54,7 +55,7 @@ export function demarrerNouveautes(o: OptionsNouveautes): Nouveautes {
   const boutons = new Set<HTMLElement>();
   const nettoyages: Array<() => void> = [];
 
-  const mesTickets = () => stockage.lire<MonTicket[]>('tickets', []).map((x) => x.numero);
+  const mesTickets = () => lireMesTickets(stockage.lire<unknown>('tickets', [])).map((x) => x.numero);
   const lireVu = () => stockage.lire<string | null>('vu', null);
 
   function charger(): Promise<FichierNouveautes | null> {
@@ -219,6 +220,17 @@ export function demarrerNouveautes(o: OptionsNouveautes): Nouveautes {
     ouvrir(ouvrirTiroir(ctx, { app: o.app, version: o.version, signaler: o.signaler, route, journal, stockage, surFermer: liberer }));
   }
 
+  function ouvrirMesSignalements() {
+    if (arrete || ouvert || !o.signaler) return;
+    ouvrir(ouvrirListe(ctx, { app: o.app, version: o.version, signaler: o.signaler, stockage, surSignaler: ouvrirSignaler, surFermer: liberer }));
+  }
+
+  /** À l'approche du bouton : le fichier des nouveautés, et l'état de mes tickets (au plus toutes les 15 minutes). */
+  function approcher() {
+    void charger();
+    if (o.signaler && !arrete) void rafraichirSiVieux(o.signaler.url, o.app, stockage);
+  }
+
   async function basculerMenu(b: HTMLElement) {
     if (performance.now() - fermeMenu < 350 || arrete) return; // le clic qui vient de fermer le menu ne le rouvre pas
     if (ouvert) return;
@@ -229,7 +241,17 @@ export function demarrerNouveautes(o: OptionsNouveautes): Nouveautes {
     ];
     const visite = visitePourIci(f ?? fichier);
     if (visite) items.push({ icone: 'boussole', titre: t.visite, sous: t.visiteSous(visite.titre, visite.duree), action: () => void lancer(visite.id, false) });
-    if (o.signaler) items.push({ icone: 'bogue', titre: t.signaler, sous: t.signalerSous, action: ouvrirSignaler });
+    if (o.signaler) {
+      items.push({ icone: 'bogue', titre: t.signaler, sous: t.signalerSous, action: ouvrirSignaler });
+      // « Mes signalements » dès qu'un message est parti (ou attend le réseau) depuis cet appareil.
+      const tickets = lireMesTickets(stockage.lire<unknown>('tickets', []));
+      const attente = purgerFile(stockage.lire<EnAttente[]>('file', [])).length;
+      if (tickets.length || attente) {
+        const regles = tickets.filter((x) => x.etat === 'regle').length;
+        const changes = etatsChanges(tickets);
+        items.push({ icone: 'boite', titre: t.mesSignalements, sous: t.mesSignalementsSous(tickets.length, regles, attente), neuf: changes > 0, ...(changes ? { compte: changes } : {}), action: ouvrirMesSignalements });
+      }
+    }
     const menu = { fermer: () => {} };
     ouvrir(menu);
     menu.fermer = ouvrirMenu(b, ctx, items, { version: o.version, surHistorique: () => void ouvrirHistorique() }, () => {
@@ -239,7 +261,7 @@ export function demarrerNouveautes(o: OptionsNouveautes): Nouveautes {
   }
 
   function attacher(b: HTMLElement): () => void {
-    const defaire = preparerBouton(b, ctx, () => void basculerMenu(b), () => void charger());
+    const defaire = preparerBouton(b, ctx, () => void basculerMenu(b), approcher);
     boutons.add(b);
     marquerNeuf(neuf, aVoir);
     // Débranché (un composant qui se démonte), le bouton n'est plus retenu : une journée de navigation ne s'accumule pas.
@@ -286,7 +308,13 @@ export function demarrerNouveautes(o: OptionsNouveautes): Nouveautes {
     ouvrirHistorique,
     lancerVisite: (ref?: string) => lancer(ref, false),
     ouvrirSignaler,
+    ouvrirMesSignalements,
     mesTickets,
+    oublierSession() {
+      // Les numéros restent (« Tu l'avais signalé ») ; le début des messages et les réponses s'effacent.
+      ouvert?.fermer();
+      stockage.retirer('textes');
+    },
     arreter() {
       arrete = true;
       window.clearTimeout(premier);

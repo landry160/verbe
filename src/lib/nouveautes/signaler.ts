@@ -1,10 +1,10 @@
 // Module « nouveautes » : « Signaler un problème ». Un tiroir, trois types, une capture floutée, ce qui part montré en clair,
 // un numéro à garder. Hors ligne : le message attend sur l'appareil (sans sa capture) et part tout seul au retour du réseau.
 
-import type { ContexteEnvoi, ContexteUI, EnAttente, Message, MonTicket, OptionsSignaler, TypeMessage } from './types.ts';
+import type { ContexteEnvoi, ContexteUI, EnAttente, Message, MonTicket, OptionsSignaler, TextesTickets, TypeMessage } from './types.ts';
 import type { Stockage } from './stockage.ts';
 import type { Journal } from './journal.ts';
-import { ajouterALaFile, purgerFile } from './logique.ts';
+import { ajouterALaFile, noterTexte, noterTicket as garderTicket, purgerFile } from './logique.ts';
 import { lireNavigateur, masquer, windowsSelonVersion } from './contexte.ts';
 import { attendre, dialogue, el, icone } from './dom.ts';
 
@@ -94,11 +94,15 @@ export async function envoyer(url: string, corps: Message, jeton: string | null,
   }
 }
 
-function noterTicket(s: Stockage, numero: string) {
-  const liste = s.lire<MonTicket[]>('tickets', []);
-  if (liste.some((x) => x.numero === numero)) return;
-  liste.push({ numero, date: new Date().toISOString().slice(0, 10) });
-  s.ecrire('tickets', liste.slice(-50));
+/** Événement de la page quand un ticket est noté : « Mes signalements », ouvert, se redessine. */
+export const EVENEMENT_TICKETS = 'nv-tickets';
+
+/** Garde le numéro reçu, avec la clé de l'envoi (elle ouvre son état dans « Mes signalements ») et son type ;
+ *  le début du message va à part (« textes », effacé avec la session). */
+function noterTicket(s: Stockage, numero: string, corps: Message) {
+  s.ecrire('tickets', garderTicket(s.lire<MonTicket[]>('tickets', []), numero, corps));
+  s.ecrire('textes', noterTexte(s.lire<TextesTickets>('textes', {}), numero, corps.message));
+  window.dispatchEvent(new CustomEvent(EVENEMENT_TICKETS));
 }
 
 /** Envoie les messages en attente, du plus ancien au plus récent, sans jeton (l'appareil peut avoir changé de main). */
@@ -108,7 +112,7 @@ export function viderFile(url: string, s: Stockage): Promise<void> {
     s.ecrire('file', file);
     while (file[0]) {
       const r = await envoyer(url, file[0].corps, null);
-      if (r.ok) noterTicket(s, r.numero);
+      if (r.ok) noterTicket(s, r.numero, file[0].corps);
       else if (r.reseau || r.statut === 429 || r.statut >= 500) break;
       file = file.slice(1);
       s.ecrire('file', file);
@@ -383,9 +387,9 @@ export function ouvrirSignaler(ctx: ContexteUI, o: OptionsTiroir): { fermer(): v
     }
     if (!d.open) {
       // Fermé pendant l'envoi : le brouillon (posé à la fermeture) garde le message et sa clé. Si le ticket a été
-      // créé malgré tout, il va dans « Mes tickets » et le brouillon s'efface.
+      // créé malgré tout, il va dans « Mes signalements » et le brouillon s'efface.
       if (r.ok) {
-        noterTicket(o.stockage, r.numero);
+        if (corps) noterTicket(o.stockage, r.numero, corps);
         brouillon = null;
       }
       return;
@@ -393,7 +397,7 @@ export function ouvrirSignaler(ctx: ContexteUI, o: OptionsTiroir): { fermer(): v
     occupe(false);
     if (r.ok) {
       envoye = true;
-      noterTicket(o.stockage, r.numero);
+      if (corps) noterTicket(o.stockage, r.numero, corps);
       return vueFinale('recu', r.numero);
     }
     if (r.reseau && corps) {

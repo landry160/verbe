@@ -22,7 +22,7 @@ const ICONE_GENRE = { nouveau: 'etincelles', ameliore: 'idee', corrige: 'cle' } 
 const iconeGenre = (g: GenrePage) => ICONE_GENRE[g] ?? 'etincelles';
 /** La ligne d'une carte « En bref » : son résumé, sinon la première phrase de son texte. */
 const ligneCarte = (p: PageNouveaute) => {
-  const l = (p.resume ?? p.texte.split(/(?<=[.!?])\s/)[0] ?? '').trim();
+  const l = (p.resume ?? p.texte.match(/^[\s\S]*?[.!?](?=\s)/)?.[0] ?? p.texte).trim();
   return l.length > 96 ? `${l.slice(0, 95).trimEnd()}…` : l;
 };
 

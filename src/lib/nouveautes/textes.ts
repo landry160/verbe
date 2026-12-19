@@ -16,6 +16,9 @@ export const TEXTES = {
   visiteSous: (titre: string, duree?: string) => (duree ? `${titre}, ${duree}` : titre),
   signaler: 'Signaler un problème',
   signalerSous: 'Un bogue, une idée, une question',
+  mesSignalements: 'Mes signalements',
+  mesSignalementsSous: (n: number, regles: number, attente: number) =>
+    attente ? `${attente} en attente du réseau` : `${n} ${pluriel(n, 'envoyé', 'envoyés')}${regles ? `, ${regles} ${pluriel(regles, 'réglé', 'réglés')}` : ''}`,
   versionPied: (version: string) => `Version ${version}`,
   toutesVersions: 'Toutes les versions',
 
@@ -99,7 +102,7 @@ export const TEXTES = {
 
   // Reçu
   recu: 'C’est reçu, merci',
-  recuTexte: 'Garde ce numéro. Tu verras ici quand ce sera réglé.',
+  recuTexte: 'Tu le retrouves dans l’aide (?), sous « Mes signalements », avec où il en est.',
   suivi: ['Reçu · à l’instant', 'En cours', 'Réglé dans une prochaine version'],
   copier: 'Copier le numéro',
   copie: 'Copié',
@@ -108,6 +111,36 @@ export const TEXTES = {
   // Hors ligne
   enAttente: 'Pas de réseau pour l’instant',
   enAttenteTexte: 'Ton message est gardé sur cet appareil, sans la capture. Il partira tout seul au retour du réseau.',
+
+  // Mes signalements
+  mesIntro: 'Ce que tu as envoyé depuis cet appareil, et où ça en est.',
+  mesVide: 'Rien d’envoyé depuis cet appareil pour l’instant.',
+  etats: {
+    attente: 'En attente du réseau',
+    envoye: 'Envoyé',
+    recu: 'Reçu',
+    en_cours: 'En cours',
+    regle: 'Réglé',
+    pas_retenu: 'Pas retenu',
+    doublon: 'Déjà signalé',
+    ferme: 'Fermé',
+  },
+  regleDans: (version: string) => `Réglé dans la ${version}`,
+  regleTaVersion: 'C’est dans ta version.',
+  regleBientot: 'Arrive avec la prochaine mise à jour.',
+  doublonDe: (numero: string) => `Suivi sous ${numero}`,
+  attenteDetail: 'Il partira tout seul au retour du réseau.',
+  changeEtiquette: 'Nouveau',
+  reponse: 'Réponse',
+  sansTexte: 'Message envoyé',
+  mesMaj: 'Mise à jour…',
+  mesAJour: 'À jour.',
+  mesHorsLigne: 'Pas de réseau : voici les derniers états connus.',
+  mesServeur: 'Le suivi ne répond pas pour l’instant : voici les derniers états connus.',
+  mesNote: 'Cette liste reste sur cet appareil.',
+  mesEffacer: 'Effacer cette liste de l’appareil',
+  mesEffacerSur: 'Oui, effacer la liste',
+  mesEfface: 'Liste effacée de cet appareil. Tes tickets, eux, suivent leur cours.',
 };
 
 export type Textes = typeof TEXTES;
@@ -132,7 +165,10 @@ export const VOUVOIEMENT: Partial<Textes> = {
   courrielAide: 'Seulement pour vous répondre.',
   messageVide: 'Écrivez quelques mots avant d’envoyer.',
   erreurEnvoi: 'L’envoi n’a pas marché. Réessayez dans un instant.',
-  recuTexte: 'Gardez ce numéro. Vous verrez ici quand ce sera réglé.',
+  recuTexte: 'Vous le retrouvez dans l’aide (?), sous « Mes signalements », avec où il en est.',
+  mesIntro: 'Ce que vous avez envoyé depuis cet appareil, et où ça en est.',
+  regleTaVersion: 'C’est dans votre version.',
+  mesEfface: 'Liste effacée de cet appareil. Vos tickets, eux, suivent leur cours.',
   enAttenteTexte: 'Votre message est gardé sur cet appareil, sans la capture. Il partira tout seul au retour du réseau.',
 };
 

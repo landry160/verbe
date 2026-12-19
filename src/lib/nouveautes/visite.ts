@@ -3,7 +3,7 @@
 
 import type { ContexteUI, EtapeVisite } from './types.ts';
 import { cheminVoile, gonfler, placerBulle } from './logique.ts';
-import { attendre, el, icone, mouvementReduit, telephone } from './dom.ts';
+import { agrandissement, attendre, el, icone, mouvementReduit, telephone } from './dom.ts';
 
 export interface OptionsVisite {
   etapes: EtapeVisite[];
@@ -188,15 +188,18 @@ export function lancerVisite(ctx: ContexteUI, o: OptionsVisite): { arreter(): vo
     const r0 = cible && estVisible(cible) ? cible.getBoundingClientRect() : null;
     const trou = r0 ? gonfler({ left: r0.left, top: r0.top, width: r0.width, height: r0.height }, MARGE) : null;
     const tel = telephone();
-    const bw = bulle.offsetWidth;
-    const bh = bulle.offsetHeight;
-    const cle = [vw, vh, tel, bw, bh, bulle.hidden, trou ? [trou.left, trou.top, trou.width, trou.height].map(Math.round).join(',') : '-'].join('|');
+    // Les mesures sont en pixels de l'écran ; ce qu'on écrit est agrandi par la page (dom.ts) : on divise par k en l'écrivant.
+    const k = agrandissement(document.body);
+    const bw = bulle.offsetWidth * k;
+    const bh = bulle.offsetHeight * k;
+    const cle = [vw, vh, tel, k, bw, bh, bulle.hidden, trou ? [trou.left, trou.top, trou.width, trou.height].map(Math.round).join(',') : '-'].join('|');
     if (cle === derniere) return;
     derniere = cle;
     svg.setAttribute('viewBox', `0 0 ${vw} ${vh}`);
+    Object.assign(svg.style, k === 1 ? { width: '', height: '' } : { width: px(vw / k), height: px(vh / k) });
     voile.setAttribute('d', cheminVoile(vw, vh, trou, rayon));
     anneau.hidden = !trou;
-    if (trou) Object.assign(anneau.style, { left: px(trou.left), top: px(trou.top), width: px(trou.width), height: px(trou.height) });
+    if (trou) Object.assign(anneau.style, { left: px(trou.left / k), top: px(trou.top / k), width: px(trou.width / k), height: px(trou.height / k) });
     if (bulle.hidden) return;
     bulle.classList.toggle('nv-bulle-tel', tel);
     if (tel) {
@@ -207,14 +210,14 @@ export function lancerVisite(ctx: ContexteUI, o: OptionsVisite): { arreter(): vo
       return;
     }
     const p = placerBulle(trou, { width: bw, height: bh }, { width: vw, height: vh }, etape.cote ?? 'auto');
-    bulle.style.left = px(p.left);
-    bulle.style.top = px(p.top);
+    bulle.style.left = px(p.left / k);
+    bulle.style.top = px(p.top / k);
     fleche.hidden = p.fleche === null;
     fleche.dataset.cote = p.cote;
     if (p.fleche !== null) {
       const horizontale = p.cote === 'bas' || p.cote === 'haut';
-      fleche.style.left = horizontale ? px(p.fleche - 7) : '';
-      fleche.style.top = horizontale ? '' : px(p.fleche - 7);
+      fleche.style.left = horizontale ? px(p.fleche / k - 7) : '';
+      fleche.style.top = horizontale ? '' : px(p.fleche / k - 7);
     }
   }
 

@@ -73,7 +73,7 @@
 .nv-aide-btn[data-nv-neuf]::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--nv-accent); box-shadow: 0 0 0 2px var(--nv-surface); }
 
 /* ---------- Menu d'aide (couche du dessus, popover) ---------- */
-.nv-menu { position: fixed; inset: auto; margin: 0; width: 340px; max-width: calc(100vw - 16px); background: var(--nv-surface); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 8px; overflow: visible; }
+.nv-menu { position: fixed; inset: auto; margin: 0; width: 340px; max-width: calc(100vw - 16px); background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 8px; overflow: visible; }
 .nv-menu:popover-open, .nv-menu.nv-sans-couche { animation: nvMonte var(--nv-duree) var(--nv-ease); }
 .nv-menu-item { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 10px; border-radius: var(--nv-rayon-moyen); }
 .nv-menu-item:hover, .nv-menu-item:focus-visible { background: var(--nv-surface-2); }
@@ -87,7 +87,7 @@
 .nv-menu-pied button { color: var(--nv-accent-texte); font-weight: 600; min-height: 32px; padding: 0 6px; border-radius: 8px; }
 
 /* ---------- Fenêtres modales (<dialog>) ---------- */
-dialog.nv { padding: 0; margin: auto; max-width: none; max-height: none; background: var(--nv-surface); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); overflow: hidden; }
+dialog.nv { padding: 0; margin: auto; max-width: none; max-height: none; background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); overflow: hidden; }
 dialog.nv::backdrop { background: var(--nv-voile, rgba(28, 18, 12, .42)); animation: nvApparait var(--nv-duree, 200ms); }
 
 /* ---------- Fenêtre des nouveautés ---------- */
@@ -238,9 +238,9 @@ dialog.nv-accueil[open] { display: flex; flex-direction: column; align-items: ce
 .nv-masque { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .nv-masque path { fill: var(--nv-voile); pointer-events: auto; }
 .nv-anneau { position: fixed; border-radius: var(--nv-rayon-moyen); box-shadow: 0 0 0 2px var(--nv-accent), 0 0 0 7px color-mix(in srgb, var(--nv-accent) 28%, transparent); pointer-events: none; animation: nvPouls 2.2s var(--nv-ease) infinite; }
-.nv-bulle { position: fixed; left: 0; top: 0; width: 360px; max-width: calc(100vw - 24px); background: var(--nv-surface); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 16px 16px 12px; pointer-events: auto; }
+.nv-bulle { position: fixed; left: 0; top: 0; width: 360px; max-width: calc(100vw - 24px); background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 16px 16px 12px; pointer-events: auto; }
 .nv-bulle.nv-entre { animation: nvMonte var(--nv-duree) var(--nv-ease); }
-.nv-bulle-fleche { position: absolute; width: 14px; height: 14px; background: var(--nv-surface); border-left: 1px solid var(--nv-bord); border-top: 1px solid var(--nv-bord); }
+.nv-bulle-fleche { position: absolute; width: 14px; height: 14px; background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); border-left: 1px solid var(--nv-bord); border-top: 1px solid var(--nv-bord); }
 .nv-bulle-fleche[data-cote="bas"] { top: -8px; transform: rotate(45deg); }
 .nv-bulle-fleche[data-cote="haut"] { bottom: -8px; transform: rotate(225deg); }
 .nv-bulle-fleche[data-cote="droite"] { left: -8px; transform: rotate(-45deg); }
@@ -328,6 +328,32 @@ details[open] > summary .nv-chevron { transform: rotate(90deg); }
 /* Navigateur sans couche du dessus */
 .nv-sans-couche { z-index: 2147483000; }
 
+/* ---------- Mes signalements (même tiroir) ---------- */
+.nv-mes-intro { color: var(--nv-texte-2); }
+.nv-mes-liste { display: grid; gap: 8px; }
+.nv-mes-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px; border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon-moyen); background: var(--nv-surface); }
+.nv-mes-ligne.nv-neuf { border-color: color-mix(in srgb, var(--nv-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--nv-accent-doux); }
+.nv-mes-ligne .nv-tuile { margin-top: 1px; }
+.nv-mes-ligne[data-etat="attente"] .nv-tuile { background: var(--nv-attention-fond); color: var(--nv-attention); }
+.nv-mes-haut { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
+.nv-mes-num { font-family: var(--nv-mono); font-weight: 700; font-size: 13.5px; letter-spacing: .02em; color: var(--nv-texte); }
+.nv-mes-date { font-size: 12.5px; color: var(--nv-doux); }
+.nv-mes-point { width: 8px; height: 8px; border-radius: 50%; background: var(--nv-accent); flex: none; }
+.nv-mes-extrait { margin-top: 3px; color: var(--nv-texte-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nv-mes-reponse { margin-top: 8px; padding: 8px 10px; border-radius: var(--nv-rayon-petit); background: var(--nv-surface-2); color: var(--nv-texte-2); font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
+.nv-mes-reponse b { display: block; font-size: 12px; font-weight: 600; color: var(--nv-doux); margin-bottom: 2px; }
+.nv-mes-texte small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--nv-doux); }
+.nv-etat { margin-left: auto; display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--nv-surface-2); color: var(--nv-texte-2); }
+.nv-etat-en_cours { background: var(--nv-accent-doux); color: var(--nv-accent-texte); }
+.nv-etat-regle { background: var(--nv-ok-fond); color: var(--nv-ok); }
+.nv-etat-attente { background: var(--nv-attention-fond); color: var(--nv-attention); }
+.nv-etat-pas_retenu, .nv-etat-ferme, .nv-etat-doublon { color: var(--nv-doux); }
+.nv-mes-vide { padding: 28px 8px; text-align: center; color: var(--nv-doux); }
+.nv-mes-etat { font-size: 12.5px; color: var(--nv-doux); min-height: 1.45em; }
+.nv-lien { align-self: flex-start; min-height: 32px; font-size: 13px; font-weight: 500; color: var(--nv-doux); text-decoration: underline; text-underline-offset: 3px; }
+.nv-lien:hover { color: var(--nv-texte); }
+.nv-lien.nv-lien-alerte { color: var(--nv-attention); font-weight: 600; }
+
 /* ---------- Téléphone : mêmes pièces, pensées pour le pouce ---------- */
 @media (max-width: 639px) {
   .nv-large { display: none !important; }
@@ -347,7 +373,11 @@ details[open] > summary .nv-chevron { transform: rotate(90deg); }
   .nv-enbref-titre { font-size: 29px; }
   .nv-cartes { grid-template-columns: 1fr; grid-auto-rows: max-content; }
   .nv-carte { grid-template-rows: 150px auto; }
-  .nv-pied { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .nv-pied { gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  /* 4 pages et plus sur 390 px : les traits se resserrent, le bouton reste entier dans l'écran. */
+  .nv-progres { flex: 1 1 auto; min-width: 0; gap: 4px; }
+  .nv-progres i { flex: 1 1 0; width: auto; min-width: 6px; max-width: 28px; }
+  .nv-pied .nv-droite { flex: none; }
   .nv-pied .nv-btn-1 { min-width: 140px; }
   .nv-aussi, .nv-aussi.nv-aussi-un { grid-template-columns: 1fr; padding: 16px; align-content: start; }
   .nv-histo { padding: 4px 16px 16px; }
