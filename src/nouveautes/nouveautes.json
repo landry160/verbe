@@ -2,6 +2,31 @@
   "app": "verbe",
   "versions": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-19",
+      "resume": "La dictée démarre sur-le-champ, sans mots chinois inventés",
+      "pages": [
+        {
+          "genre": "ameliore",
+          "titre": "Dicte sans attendre que le micro s’ouvre",
+          "texte": "Après une dictée, le micro reste prêt : la suivante démarre aussitôt. Dès l’ouverture de Verbe, la première est aussi rapide que les autres. Choisis combien de temps dans Réglages › Micro.",
+          "points": ["Micro prêt : 2 min, 10 min ou Toujours", "Rien n’est enregistré entre deux dictées", "Après un silence, le micro se libère comme avant"],
+          "pourToi": "Tu appuies, tu parles : plus de secondes perdues au départ.",
+          "image": {
+            "clair": "0.9.0/micro-pret-clair.webp",
+            "sombre": "0.9.0/micro-pret-sombre.webp",
+            "alt": "Verbe, Réglages › Micro : le choix Micro prêt avec Non, 2 min, 10 min et Toujours, sous l’arrêt quand tu ne parles plus",
+            "repere": { "x": 44, "y": 90, "etiquette": "Micro prêt" }
+          }
+        }
+      ],
+      "aussi": [
+        { "genre": "corrige", "texte": "Fini les mots chinois ou inventés quand le son est faible : Verbe les retire avant de coller ton texte." },
+        { "genre": "corrige", "texte": "Ctrl + Maj + L ne met plus 2 secondes à lancer l’enregistrement.", "tickets": ["VRB-1"] },
+        { "genre": "ameliore", "texte": "Conseil : un casque ou un micro proche de ta bouche donne une transcription bien plus fidèle que le micro d’une webcam." }
+      ]
+    },
+    {
       "version": "0.8.0",
       "date": "2026-12-12",
       "resume": "Signale un problème aussi depuis l’app Windows",

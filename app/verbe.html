@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-P0O/Lsy3DCXleS3fQ9+LzuE3ZeXodTcvvwUNZ9COTIY='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-ZT8XI7QFTMzPZs+dxuqgRubeOg3ZJ+5XIRe7BCf/10o='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -2753,6 +2753,47 @@ function demarrerNouveautes(o) {
 var nouveautes_default = {
 	app: "verbe",
 	versions: [
+		{
+			"version": "0.9.0",
+			"date": "2026-12-19",
+			"resume": "La dictée démarre sur-le-champ, sans mots chinois inventés",
+			"pages": [{
+				"genre": "ameliore",
+				"titre": "Dicte sans attendre que le micro s’ouvre",
+				"texte": "Après une dictée, le micro reste prêt : la suivante démarre aussitôt. Dès l’ouverture de Verbe, la première est aussi rapide que les autres. Choisis combien de temps dans Réglages › Micro.",
+				"points": [
+					"Micro prêt : 2 min, 10 min ou Toujours",
+					"Rien n’est enregistré entre deux dictées",
+					"Après un silence, le micro se libère comme avant"
+				],
+				"pourToi": "Tu appuies, tu parles : plus de secondes perdues au départ.",
+				"image": {
+					"clair": "0.9.0/micro-pret-clair.webp",
+					"sombre": "0.9.0/micro-pret-sombre.webp",
+					"alt": "Verbe, Réglages › Micro : le choix Micro prêt avec Non, 2 min, 10 min et Toujours, sous l’arrêt quand tu ne parles plus",
+					"repere": {
+						"x": 44,
+						"y": 90,
+						"etiquette": "Micro prêt"
+					}
+				}
+			}],
+			"aussi": [
+				{
+					"genre": "corrige",
+					"texte": "Fini les mots chinois ou inventés quand le son est faible : Verbe les retire avant de coller ton texte."
+				},
+				{
+					"genre": "corrige",
+					"texte": "Ctrl + Maj + L ne met plus 2 secondes à lancer l’enregistrement.",
+					"tickets": ["VRB-1"]
+				},
+				{
+					"genre": "ameliore",
+					"texte": "Conseil : un casque ou un micro proche de ta bouche donne une transcription bien plus fidèle que le micro d’une webcam."
+				}
+			]
+		},
 		{
 			"version": "0.8.0",
 			"date": "2026-12-12",
@@ -7698,7 +7739,7 @@ function wireUpdates() {
 	$("#maj-verifier").addEventListener("click", () => Desktop.checkUpdate().then(render));
 	$("#maj-redemarrer").addEventListener("click", () => Desktop.installUpdate());
 }
-var VERSION = "0.8.0";
+var VERSION = "0.9.0";
 var DEJA_LA = (() => {
 	try {
 		return !!localStorage.getItem("verbe.reglages.v1") || !!localStorage.getItem("verbe.nouveautes");
@@ -9136,7 +9177,7 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
               </div>
             </div>
             <div class="srow srow-stack">
-              <div class="srow-t"><span class="flabel" id="micwarm-label">Micro prêt</span><p class="help">Après une dictée, le micro reste ouvert un moment : la suivante démarre sur-le-champ. « Toujours » : ouvert tant que Verbe tourne, chaque dictée part tout de suite. Rien n’est enregistré entre deux dictées ; Windows montre simplement que le micro est ouvert.</p></div>
+              <div class="srow-t"><span class="flabel" id="micwarm-label">Micro prêt</span><p class="help">Après une dictée, le micro reste ouvert : la suivante démarre sur-le-champ. Rien n’est enregistré entre deux dictées ; Windows montre seulement que le micro est ouvert.</p></div>
               <div class="srow-c">
                 <div class="seg" role="group" aria-labelledby="micwarm-label" data-setting="micWarm">
                   <button type="button" data-value="0">Non</button>
