@@ -54,7 +54,8 @@ test('une dictée suivie de silence : l’audio envoyé est bien plus court, le 
   await ouvrir(page, { reglages: { ...REGLAGES, autoStop: '4' } });
   await page.evaluate(() => window.Verbe.App.toggle());
   await attendreEtat(page, 'recording');
-  await page.waitForTimeout(1200); // de la « voix »
+  await page.waitForFunction(() => window.Verbe.Rec.voiced >= 8, null, { timeout: 8000 }); // la voix vraiment entendue : le faux micro met jusqu'à 1,4 s à donner son premier son
+  await page.waitForTimeout(600); // de la « voix »
   await couperLeSon(page);
   await attendreEtat(page, 'idle', 15000); // l'arrêt automatique, après 4 s sans voix
   const item = await page.evaluate(() => window.Verbe.App.last);

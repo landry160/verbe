@@ -35,7 +35,7 @@ test('Ctrl + Maj + L démarre et arrête depuis Historique, le curseur dans la r
   await page.keyboard.press('Control+Shift+KeyL');
   await attendreEtat(page, 'recording');
   await expect(page.locator('#dock')).toHaveAttribute('aria-pressed', 'true');
-  await page.waitForTimeout(1300);
+  await page.waitForFunction(() => window.Verbe.Rec.voiced >= 8, null, { timeout: 8000 }); // la voix vraiment entendue : le faux micro met jusqu'à 1,4 s à donner son premier son
   await page.keyboard.press('Control+Shift+KeyL');
   await attendreEtat(page, 'idle', 12000);
   expect(await page.evaluate(() => window.Verbe.App.last && window.Verbe.App.last.text)).toBe('Bonjour, ceci est un test de Verbe.');
