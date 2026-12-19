@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { applyVoiceCommands, cleanTranscript, countWords } from '@lib/texte';
+import { applyVoiceCommands, cleanTranscript, countWords, sansCharabia, texteDesSegments } from '@lib/texte';
 
 describe('commandes à la voix', () => {
   // [ce que Whisper renvoie, ce que Verbe doit écrire]
@@ -41,4 +41,34 @@ describe('nettoyage de la transcription', () => {
 test('compte des mots', () => {
   expect(countWords('  Bonjour, ceci est  un test. ')).toBe(5);
   expect(countWords('')).toBe(0);
+});
+
+describe('charabia de Whisper', () => {
+  test('retire le chinois, le japonais et le coréen inventés dans une dictée en français', () => {
+    expect(cleanTranscript('Bonjour à tous 謝謝收看 on se voit demain.', 'fr')).toBe('Bonjour à tous on se voit demain.');
+    expect(cleanTranscript('C’est prêt. ご視聴ありがとうございました。', 'fr')).toBe('C’est prêt.');
+    expect(cleanTranscript('구독 좋아요', 'en')).toBe('');
+    expect(cleanTranscript('字幕由Amara.org社区提供', 'fr')).toBe('');
+  });
+  test('en automatique, garde une vraie dictée dans une autre écriture', () => {
+    expect(cleanTranscript('你好，我们明天见。', 'auto')).toBe('你好，我们明天见。');
+    expect(cleanTranscript('On part demain matin 谢谢', 'auto')).toBe('On part demain matin');
+  });
+  test('un texte sans autre écriture ne change pas', () => {
+    expect(sansCharabia('Le café coûte 3,50 $ à Montréal.', 'fr')).toBe('Le café coûte 3,50 $ à Montréal.');
+  });
+  test('« Merci d’avoir regardé » seul est jeté, pas au milieu d’une phrase', () => {
+    expect(cleanTranscript('Merci d\'avoir regardé cette vidéo !', 'fr')).toBe('');
+    expect(cleanTranscript('Thanks for watching.', 'en')).toBe('');
+    expect(cleanTranscript('Merci d\'avoir regardé le document hier.', 'fr')).toBe('Merci d\'avoir regardé le document hier.');
+  });
+  test('garde les morceaux entendus, jette ceux que Whisper a inventés', () => {
+    expect(texteDesSegments([
+      { text: ' Bonjour Marie,', no_speech_prob: 0.01, avg_logprob: -0.2, compression_ratio: 1.3 },
+      { text: ' Sous-titres', no_speech_prob: 0.9, avg_logprob: -1.4, compression_ratio: 1.1 },
+      { text: ' oui oui oui oui oui oui oui oui oui oui', no_speech_prob: 0.1, avg_logprob: -0.3, compression_ratio: 3.1 },
+      { text: ' à demain.', no_speech_prob: 0.7, avg_logprob: -0.4, compression_ratio: 1.2 },
+    ])).toBe('Bonjour Marie, à demain.');
+    expect(texteDesSegments([])).toBe('');
+  });
 });

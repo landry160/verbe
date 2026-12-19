@@ -73,6 +73,7 @@ const App = {
     if (!sec || now() - Rec.lastVoice < sec * 1000) return;
     clearInterval(this.silenceT);
     const delai = sec >= 60 ? `${sec / 60} min` : `${sec} s`;
+    Rec.noPark = true; /* arrêt sur silence : le micro est libéré pour les autres apps, pas gardé prêt */
     if (Rec.voiced >= VOICE_FRAMES) { this.stop(); return; }
     Rec.cancel(); Island.source = null; this.setState('idle');
     Island.show('warn', { text: 'Je n’ai rien entendu.', hint: `Micro libéré après ${delai} sans voix.`, autoHide: 4200 });
@@ -203,7 +204,7 @@ const App = {
   },
 
   async finish(item, rawText, tStop) {
-    let text = cleanTranscript(rawText);
+    let text = cleanTranscript(rawText, Settings.d.lang); /* sans le charabia que Whisper invente sur un son faible */
     /* Mes mots d'abord : les commandes et le modèle voient les bons mots. Une dictée qui n'est
        que le nom d'un texte tout prêt donne ce texte tel quel, sans commandes ni modèle. */
     text = fixWords(text);

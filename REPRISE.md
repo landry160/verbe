@@ -1,0 +1,29 @@
+# Reprise : Verbe
+
+## Où on en est (19 déc. 2026, branche `dev`)
+Lot « démarrage instantané + fin du charabia » fait, pas encore publié (version toujours 0.8.0).
+- **Charabia** : Groq répond en `verbose_json` ; `texteDesSegments` jette les morceaux inventés
+  (sans voix et peu sûrs, ou en boucle) ; `cleanTranscript(t, lang)` retire les écritures étrangères
+  (chinois, japonais, coréen…) en fr/en, et « Merci d'avoir regardé » seul. Code : `src/lib/texte.ts`.
+- **Micro prêt** (Réglages › Micro, `micWarm`, 2 min par défaut) : après une dictée arrêtée à la main,
+  le flux reste ouvert (`Rec.park` / `Rec.warm`) et la dictée suivante le reprend. Arrêt sur silence,
+  « Non » ou autre micro : il se ferme tout de suite. Le moteur de son se met en veille après 5 min
+  (au lieu de 2,5 s).
+- Mesures sur le portable : ouverture du micro 0,26 à 0,82 s, premier son jusqu'à 1,4 s plus tard,
+  réveil du moteur de son 0,3 à 1,1 s.
+
+## Prochaine étape
+Essayer pour vrai dans l'app Windows (`npm start`) : deux dictées de suite, la deuxième démarre
+sur-le-champ ; puis préparer la version 0.9.0 (skill `nouveautes`, bouclier, go de Landry).
+
+## Ensuite (proposé, pas commencé)
+1. Pré-écoute : garder la dernière seconde quand le micro est prêt, pour parler en appuyant.
+2. Fin de dictée plus rapide : envoyer le son par morceaux pendant qu'on parle.
+3. Maintenir la touche pour parler, relâcher pour arrêter.
+4. Écran Dicter : la barre de voix chevauche le bas du gros micro, à séparer.
+5. Conseil au micro : son trop faible (micro de webcam loin) → proposer le casque.
+
+## Pièges
+- Le micro de webcam EMEET est le micro par défaut : son faible, source probable du charabia.
+- Casque Bluetooth gardé « prêt » : il reste en mode appel (son de musique moins bon) pendant ce temps.
+- Suite web : environ 13 min en local ; lancer en arrière-plan.

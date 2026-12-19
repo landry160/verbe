@@ -446,7 +446,8 @@ async function callProvider(pid, seg, { key, model, lang, signal }) {
         if (pid === 'openai' && model === 'gpt-transcribe') fd.append('languages[]', lang);
         else fd.append('language', lang);
       }
-      if (pid === 'groq') { fd.append('response_format', 'json'); fd.append('temperature', '0'); }
+      /* réponse détaillée : la confiance de chaque morceau, pour jeter ceux que Whisper invente */
+      if (pid === 'groq') { fd.append('response_format', 'verbose_json'); fd.append('temperature', '0'); }
       if (hint) fd.append('prompt', hint);
       res = await fetch(P.url, { method: 'POST', headers: { Authorization: `Bearer ${key}` }, body: fd, signal });
     } else {
@@ -465,7 +466,7 @@ async function callProvider(pid, seg, { key, model, lang, signal }) {
   if (!res.ok) throw await httpError(res, P);
   const j = await res.json().catch(() => null);
   if (!j) throw userError('bad-response', `${P.name} a renvoyé une réponse illisible.`, 'Réessaie dans un instant.');
-  if (P.kind === 'openai') return dropHintEcho(String(j.text || ''), hint);
+  if (P.kind === 'openai') return dropHintEcho(Array.isArray(j.segments) ? texteDesSegments(j.segments) : String(j.text || ''), hint);
   const parts = j.candidates?.[0]?.content?.parts || [];
   if (!parts.length && j.promptFeedback?.blockReason) throw userError('blocked', 'Gemini a refusé cet audio.', 'Essaie un autre service.');
   return parts.map(p => p.text || '').join('');

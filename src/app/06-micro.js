@@ -26,10 +26,11 @@ const AudioEngine = {
     const go = () => { try { const c = this.ensure(); this.worklet(c).catch(() => {}); this.rest(); } catch (e) { /* le son reste un bonus */ } };
     if ('requestIdleCallback' in window) requestIdleCallback(go, { timeout: 1500 }); else setTimeout(go, 400);
   },
-  /* au repos, le moteur se met en veille : rien ne tourne pour rien en arrière-plan */
+  /* au repos, le moteur se met en veille, mais après 5 min : le réveiller coûte 0,3 à 1 s (mesuré
+     le 19 déc.), et ce temps-là passait avant chaque dictée quand la veille venait après 2,5 s */
   rest() {
     clearTimeout(this.restT);
-    this.restT = setTimeout(() => { if (!Rec.active && !Monitor.on && this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {}); }, 2500);
+    this.restT = setTimeout(() => { if (!Rec.active && !Monitor.on && this.ctx && this.ctx.state === 'running') this.ctx.suspend().catch(() => {}); }, 300000);
   },
 };
 
@@ -126,14 +127,34 @@ class FreeRecognizer {
 
 const Rec = {
   active: false, stream: null, meter: null, node: null, mr: null, chunks: [], mime: '', t0: 0,
-  frames: [], fallback: 0, free: null, onEnded: null, realm: null, voiced: 0, lastVoice: 0,
+  frames: [], fallback: 0, free: null, onEnded: null, realm: null, voiced: 0, lastVoice: 0, warm: null, micOpen: '', noPark: false,
+  /* Micro prêt : ouvrir le micro prend 0,3 à 0,8 s, et le premier son arrive encore jusqu'à 1,4 s plus
+     tard (mesuré le 19 déc.). Après une dictée, le micro reste donc ouvert le temps choisi (Réglages ›
+     Micro) : la dictée suivante démarre sur-le-champ. Rien n'est enregistré pendant ce temps. */
+  park(stream, realm, micId) {
+    const sec = Number(Settings.d.micWarm) || 0;
+    const fermer = this.noPark; this.noPark = false;
+    if (fermer || !sec || !stream.getAudioTracks().some(t => t.readyState === 'live')) { stream.getTracks().forEach(t => t.stop()); return; }
+    this.dropWarm();
+    this.warm = { stream, realm, micId, t: setTimeout(() => this.dropWarm(), sec * 1000) };
+  },
+  dropWarm() {
+    const w = this.warm; this.warm = null;
+    if (w) { clearTimeout(w.t); w.stream.getTracks().forEach(t => t.stop()); }
+  },
   async open() {
     const id = Settings.d.micId;
+    this.micOpen = id;
     const base = { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 };
     /* Chrome n'ouvre le micro que pour la fenêtre qui a le focus : si la
        dictée part d'un clic dans la mini-fenêtre, on le demande par elle. */
     const W = activeWin(), md = W.navigator.mediaDevices;
     this.realm = W;
+    const w = this.warm;
+    if (w && w.realm === W && w.micId === id && Number(Settings.d.micWarm) && w.stream.getAudioTracks().every(t => t.readyState === 'live')) {
+      clearTimeout(w.t); this.warm = null; return w.stream;
+    }
+    this.dropWarm();
     try {
       return await md.getUserMedia({ audio: id && id !== 'default' ? { ...base, deviceId: { exact: id } } : base });
     } catch (e) {
@@ -152,7 +173,7 @@ const Rec = {
     const ctxP = AudioEngine.getCtx();
     this.stream = await this.open();
     const track = this.stream.getAudioTracks()[0];
-    track.addEventListener('ended', () => this.onEnded?.());
+    track.onended = () => this.onEnded?.(); /* une seule écoute, même quand le micro prêt resert */
     if (!useFree) {
       this.mime = pickMime(); this.chunks = [];
       this.mr = new MediaRecorder(this.stream, this.mime ? { mimeType: this.mime, audioBitsPerSecond: 32000 } : { audioBitsPerSecond: 32000 });
@@ -207,7 +228,7 @@ const Rec = {
     clearInterval(this.fallback); this.fallback = 0;
     try { this.node?.port && (this.node.port.onmessage = null); this.node?.disconnect(); } catch (e) { /* ignore */ }
     this.meter?.disconnect();
-    this.stream?.getTracks().forEach(t => t.stop());
+    if (this.stream) this.park(this.stream, this.realm, this.micOpen); /* micro prêt, ou fermé */
     this.stream = null; this.meter = null; this.node = null; this.mr = null; this.free = null; this.active = false; this.realm = null;
     AudioEngine.rest();
   },

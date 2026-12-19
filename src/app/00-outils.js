@@ -3,7 +3,7 @@
    ============================================================ */
 /* La logique autonome vit dans de vrais modules TypeScript (src/lib), testés avec Vitest. */
 import { encodeWav, splitAtSilences, VOICE_DB, VOICE_FRAMES, analyzeSpeech, TRIM, silenceSpans, trimSilences } from '@lib/audio';
-import { cleanTranscript, applyVoiceCommands, countWords } from '@lib/texte';
+import { cleanTranscript, applyVoiceCommands, countWords, texteDesSegments } from '@lib/texte';
 import { appCategory } from '@lib/apps';
 import { demarrerAideVerbe } from '@lib/aide-verbe';
 import { modelesAEssayer, extrasDuModele, avecSecours, dureePause, politique } from '@lib/modeles';
