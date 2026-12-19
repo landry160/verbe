@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-ZT8XI7QFTMzPZs+dxuqgRubeOg3ZJ+5XIRe7BCf/10o='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-MptXH/VjwF+xNN4aGUunNtYuJbjS6T8xXZf/7sGrhx8='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -198,6 +198,17 @@ function analyzeSpeech(frames) {
 		speechMs: n * 20,
 		maxDb: max
 	};
+}
+function niveauVoix(frames) {
+	const v = [];
+	for (let i = 0; i < frames.length; i++) if (frames[i] > -46) v.push(frames[i]);
+	if (v.length < 8) return null;
+	v.sort((a, b) => a - b);
+	return v[Math.min(v.length - 1, Math.floor(v.length * .9))];
+}
+function sonFaible(frames) {
+	const n = niveauVoix(frames);
+	return n !== null && n < -30;
 }
 /** Silences coupés avant l'envoi. Avec l'arrêt automatique, une dictée finit par 10 s à 1 min
 de silence : on ne l'envoie pas (moins de temps compté chez le service, réponse plus rapide,
@@ -3326,6 +3337,10 @@ var DEFAULTS = {
 	toneByApp: false,
 	autoPaste: true,
 	autoStop: "20",
+	micTip: {
+		hist: [],
+		at: 0
+	},
 	micWarm: "120",
 	repasteSc: {
 		on: true,
@@ -6021,6 +6036,7 @@ var App = {
 			});
 			return;
 		}
+		this.weakVoice = r.speech.measured ? sonFaible(Rec.frames) : null;
 		if (this.rewriting) return this.applyRewrite(r);
 		if (PROVIDERS[this.pid].kind === "webspeech") {
 			const item = this.newItem({
@@ -6191,6 +6207,24 @@ var App = {
 			this.fail(item, e);
 		}
 	},
+	micAdvice(item) {
+		const w = this.weakVoice;
+		this.weakVoice = null;
+		if (item.source !== "micro" || typeof w !== "boolean") return false;
+		const t = {
+			hist: [],
+			at: 0,
+			...Settings.d.micTip || {}
+		};
+		t.hist = [...Array.isArray(t.hist) ? t.hist : [], w ? 1 : 0].slice(-5);
+		const due = t.hist.filter(Boolean).length >= 3 && Date.now() - (Number(t.at) || 0) > 6048e5;
+		if (due) {
+			t.at = Date.now();
+			t.hist = [];
+		}
+		Settings.set("micTip", t);
+		return due;
+	},
 	async finish(item, rawText, tStop) {
 		let text = cleanTranscript(rawText, Settings.d.lang);
 		text = fixWords(text);
@@ -6265,6 +6299,20 @@ var App = {
 		UI.renderChips();
 		UI.renderQuota();
 		this.setState("idle");
+		const tip = this.micAdvice(item);
+		if (tip && IS_BUBBLE) note = note || "Son faible : un casque sera plus fidèle";
+		else if (tip) Toast.show({
+			type: "info",
+			text: "Ton micro t’entend faiblement.",
+			sub: "Rapproche-le ou dicte avec ton casque : le texte sera plus fidèle.",
+			duration: 9e3,
+			action: {
+				label: "Choisir le micro",
+				fn: () => {
+					location.hash = "#reglages/micro";
+				}
+			}
+		});
 		Island.show("done", {
 			text,
 			copied,

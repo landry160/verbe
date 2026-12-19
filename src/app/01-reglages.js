@@ -34,6 +34,7 @@ const DEFAULTS = {
   toneByApp: false, /* bureau : ton selon l'app au premier plan ; coupé par défaut (un appel au modèle à chaque dictée) */
   autoPaste: true,
   autoStop: '20', /* secondes sans voix avant l'arrêt automatique ; '0' = jamais */
+  micTip: { hist: [], at: 0 }, /* conseil « son faible » : les 5 dernières dictées (1 = faible) et la date du dernier conseil */
   micWarm: '120', /* Micro prêt : secondes où le micro reste ouvert après une dictée ; '0' = il se ferme tout de suite */
   /* bureau : Recoller la dernière dictée et Réécrire la sélection, deux raccourcis globaux éteints
      par défaut (ils voleraient leur combinaison dans toutes les apps) ; la combinaison est proposée */

@@ -20,17 +20,21 @@ Lot « démarrage instantané + fin du charabia » fait, pas encore publié (ver
   endroits différents : le son est ambigu, la vraie cause est le micro de webcam.
 
 ## Prochaine étape
-v0.9.0 PUBLIÉE le 19 déc. (bouclier vert, CI verte, installée sur le portable). À faire par Landry :
-passer le ticket VRB-1 à « Réglé dans 0.9.0 » (console du portail › Tickets). Puis le lot suivant
-ci-dessous (pré-écoute, en premier).
+v0.9.0 PUBLIÉE le 19 déc. Sur `dev` depuis (pas publié) : le **conseil au micro**. Après 3 dictées
+faibles sur les 5 dernières (voix sous −30 dB, au 90e centile), Verbe conseille de rapprocher le micro
+ou de prendre le casque, au plus une fois par semaine (bulle : une ligne ; fenêtre : un avis avec
+« Choisir le micro »). Le seuil −30 dB est une estimation : à confirmer sur de vraies dictées de Landry
+(webcam EMEET contre casque), puis l'écrire dans les nouveautés de la 0.9.1 ou 0.10.0.
+À faire par Landry : passer le ticket VRB-1 à « Réglé dans 0.9.0 » (console du portail › Tickets).
 
 ## Ensuite (proposé, pas commencé)
-1. Pré-écoute : garder la dernière seconde quand le micro est prêt, pour parler en appuyant.
-2. Fin de dictée plus rapide : envoyer le son par morceaux pendant qu'on parle.
-3. Maintenir la touche pour parler, relâcher pour arrêter.
-4. Écran Dicter : la barre de voix chevauche le bas du gros micro, à séparer.
-5. Conseil au micro : son trop faible (micro de webcam loin) → proposer le casque (le levier n° 1 de la fidélité).
-6. Essayer le filtre anti-bruit du micro coupé (peut aider Whisper) : à comparer sur de vraies dictées.
+1. Fin de dictée plus rapide : envoyer le son par morceaux pendant qu'on parle.
+2. Maintenir la touche pour parler, relâcher pour arrêter.
+3. Écran Dicter : la barre de voix chevauche le bas du gros micro, à séparer.
+4. Essayer le filtre anti-bruit du micro coupé (peut aider Whisper) : à comparer sur de vraies dictées.
+- Écartée le 19 déc. : la pré-écoute (garder la dernière seconde). Avec le micro prêt, l'enregistrement
+  part quelques ms après le raccourci, avant le son de départ : gain presque nul, et il faudrait passer
+  au WAV (fichiers 8 fois plus gros, envoi plus lent).
 
 ## Pièges
 - Le micro de webcam EMEET est le micro par défaut : son faible, source probable du charabia.

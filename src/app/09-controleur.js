@@ -120,6 +120,7 @@ const App = {
       Island.show('warn', { text: 'Aucune voix détectée.', hint: 'Vérifie le micro choisi dans Réglages (clique ici).', action: 'micro', autoHide: 4200 });
       return;
     }
+    this.weakVoice = r.speech.measured ? sonFaible(Rec.frames) : null; /* pour le conseil au micro, à la fin */
     if (this.rewriting) return this.applyRewrite(r); /* la voix était une consigne de réécriture */
     if (PROVIDERS[this.pid].kind === 'webspeech') {
       const item = this.newItem({ source: 'micro', durationMs: r.durationMs, provider: 'navigateur' });
@@ -203,6 +204,19 @@ const App = {
     }
   },
 
+  /* Conseil au micro : une voix faible (micro de webcam loin de la bouche) fait deviner des mots
+     à Whisper. Après 3 dictées faibles sur les 5 dernières, un conseil, au plus une fois par semaine. */
+  micAdvice(item) {
+    const w = this.weakVoice; this.weakVoice = null;
+    if (item.source !== 'micro' || typeof w !== 'boolean') return false;
+    const t = { hist: [], at: 0, ...(Settings.d.micTip || {}) };
+    t.hist = [...(Array.isArray(t.hist) ? t.hist : []), w ? 1 : 0].slice(-5);
+    const due = t.hist.filter(Boolean).length >= 3 && Date.now() - (Number(t.at) || 0) > 7 * 864e5;
+    if (due) { t.at = Date.now(); t.hist = []; }
+    Settings.set('micTip', t);
+    return due;
+  },
+
   async finish(item, rawText, tStop) {
     let text = cleanTranscript(rawText, Settings.d.lang); /* sans le charabia que Whisper invente sur un son faible */
     /* Mes mots d'abord : les commandes et le modèle voient les bons mots. Une dictée qui n'est
@@ -256,6 +270,9 @@ const App = {
     this.last = item; UI.renderLast();
     UI.renderChips(); UI.renderQuota(); /* le compteur suit chaque dictée */
     this.setState('idle');
+    const tip = this.micAdvice(item);
+    if (tip && IS_BUBBLE) note = note || 'Son faible : un casque sera plus fidèle';
+    else if (tip) Toast.show({ type: 'info', text: 'Ton micro t’entend faiblement.', sub: 'Rapproche-le ou dicte avec ton casque : le texte sera plus fidèle.', duration: 9000, action: { label: 'Choisir le micro', fn: () => { location.hash = '#reglages/micro'; } } });
     Island.show('done', { text, copied, pasted, words: item.words, autoHide: copied ? 2600 : 6000, note });
     Sound.play('done');
     this.pendingCopy = Settings.d.autoCopy && !copied ? text : null;

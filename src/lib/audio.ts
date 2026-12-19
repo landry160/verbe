@@ -56,6 +56,24 @@ export function analyzeSpeech(frames: ArrayLike<number>): Parole {
   return { ok: n >= VOICE_FRAMES, measured: true, speechMs: n * 20, maxDb: max };
 }
 
+/** Son faible : la voix arrive de loin (micro de webcam au bout du bureau) et Whisper devine
+    des mots. On prend le niveau des trames de voix les plus fortes (90e centile) : sous
+    VOIX_FAIBLE_DB, la voix est faible même avec le gain automatique du micro. */
+export const VOIX_FAIBLE_DB = -30;
+
+export function niveauVoix(frames: ArrayLike<number>): number | null {
+  const v: number[] = [];
+  for (let i = 0; i < frames.length; i++) if (frames[i] > VOICE_DB) v.push(frames[i]);
+  if (v.length < VOICE_FRAMES) return null;
+  v.sort((a, b) => a - b);
+  return v[Math.min(v.length - 1, Math.floor(v.length * 0.9))];
+}
+
+export function sonFaible(frames: ArrayLike<number>): boolean {
+  const n = niveauVoix(frames);
+  return n !== null && n < VOIX_FAIBLE_DB;
+}
+
 /** Silences coupés avant l'envoi. Avec l'arrêt automatique, une dictée finit par 10 s à 1 min
     de silence : on ne l'envoie pas (moins de temps compté chez le service, réponse plus rapide,
     et Whisper n'invente pas de phrases sur le vide). Voix = trame au-dessus de VOICE_DB, comme

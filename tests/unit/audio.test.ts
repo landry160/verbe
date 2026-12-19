@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { TRIM, VOICE_DB, analyzeSpeech, encodeWav, silenceSpans, splitAtSilences, trimSilences } from '@lib/audio';
+import { TRIM, VOICE_DB, VOIX_FAIBLE_DB, analyzeSpeech, encodeWav, niveauVoix, silenceSpans, sonFaible, splitAtSilences, trimSilences } from '@lib/audio';
 
 const SR = 16000;
 /** son synthétique : une suite de [secondes, voix ?] → échantillons (voix = sinus de 220 Hz) */
@@ -79,4 +79,27 @@ test('WAV 16 bits mono : en-tête juste et taille', async () => {
   expect(v.getUint32(24, true)).toBe(SR); // fréquence
   expect(v.getUint16(22, true)).toBe(1); // mono
   expect(wav.length).toBe(44 + x.length * 2);
+});
+
+describe('son faible (micro trop loin)', () => {
+  const trames = (voix: number, n = 100) => [...Array(40).fill(-70), ...Array(n).fill(voix), ...Array(40).fill(-70)];
+  test('une voix proche (−18 dB) n’est pas faible', () => {
+    expect(sonFaible(trames(-18))).toBe(false);
+  });
+  test('une voix lointaine (−38 dB) est faible', () => {
+    expect(sonFaible(trames(-38))).toBe(true);
+  });
+  test('le silence n’est pas mesuré : pas de conseil sur le vide', () => {
+    expect(niveauVoix(Array(200).fill(-70))).toBeNull();
+    expect(sonFaible(Array(200).fill(-70))).toBe(false);
+  });
+  test('quelques éclats forts ne cachent pas une voix faible', () => {
+    const f = [...trames(-38, 200), ...Array(5).fill(-10)];
+    expect(sonFaible(f)).toBe(true);
+  });
+  test('le seuil : juste au-dessus, pas faible ; juste en dessous, faible', () => {
+    expect(sonFaible(trames(VOIX_FAIBLE_DB + 1))).toBe(false);
+    expect(sonFaible(trames(VOIX_FAIBLE_DB - 1))).toBe(true);
+    expect(niveauVoix(trames(VOICE_DB + 2))).toBe(VOICE_DB + 2);
+  });
 });
