@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-Bs135yws6Tq7OiPZT3VdijslNrUGFYDZzes3qduODxc='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-1tk/5GPMrVk8QW+Mb9sngVyHm2qjWX8YbeLhgXSDKOo='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -270,11 +270,31 @@ function trimSilences(x, sr) {
 }
 // src/lib/texte.ts
 /** Ce que Whisper ajoute parfois et qu'on retire : guillemets autour du texte, « sous-titres » inventés. */
-function cleanTranscript(t) {
+function cleanTranscript(t, lang = "auto") {
 	let s = String(t || "").replace(/\r/g, "").trim();
 	s = s.replace(/^["“«`]+\s*|\s*["”»`]+$/g, "");
 	s = s.replace(/(^|[.!?…]\s+)[^.!?…]*sous-titr[^.!?…]*(amara(?:\.org)?|radio-canada|st'?\s?501)[^.!?…]*[.!?…]?/gi, "$1");
-	return s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+	s = sansCharabia(s, lang).replace(/(^|\s)amara\.org(?=\s|$)/gi, "$1");
+	if (/^(merci d[’']avoir regardé( cette vidéo)?|thanks? (you )?for watching|abonnez-vous( à la chaîne)?)[\s.!]*$/i.test(s.trim())) s = "";
+	return s.replace(/[ \t]+/g, " ").replace(/ +([,.;:!?…])/g, "$1").replace(/^[\s,.;:!?…]+/, "").replace(/\n{3,}/g, "\n\n").trim();
+}
+var ETRANGER = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Hangul}\\p{Script=Cyrillic}\\p{Script=Arabic}\\p{Script=Hebrew}\\p{Script=Thai}\\p{Script=Devanagari}";
+var ETRANGER_RE = new RegExp(`[${ETRANGER}][${ETRANGER}\\u3000-\\u303f\\uff00-\\uffef\\s]*`, "gu");
+function sansCharabia(t, lang = "auto") {
+	const s = String(t || "");
+	const etrangers = (s.match(new RegExp(`[${ETRANGER}]`, "gu")) || []).length;
+	if (!etrangers) return s;
+	if (lang === "auto" && etrangers > (s.match(/\p{L}/gu) || []).length / 2) return s;
+	return s.replace(ETRANGER_RE, " ").replace(/[ \t]+/g, " ").trim();
+}
+/** Le texte des morceaux que Whisper a vraiment entendus. On jette ceux qu'il a inventés : sans voix et
+peu sûrs (seuils d'origine de Whisper : 0,6 et -1), ou qui tournent en boucle (compression > 2,4). */
+function texteDesSegments(segs) {
+	return segs.filter((g) => {
+		const ns = Number(g.no_speech_prob) || 0, lp = Number.isFinite(g.avg_logprob) ? Number(g.avg_logprob) : 0;
+		if (ns > .6 && lp < -1) return false;
+		return !((Number(g.compression_ratio) || 0) > 2.4);
+	}).map((g) => String(g.text || "").trim()).filter(Boolean).join(" ");
 }
 var VOICE_CMDS = [
 	["point à la ligne", ".\n"],
@@ -3265,6 +3285,7 @@ var DEFAULTS = {
 	toneByApp: false,
 	autoPaste: true,
 	autoStop: "20",
+	micWarm: "120",
 	repasteSc: {
 		on: true,
 		ctrl: true,
@@ -4459,7 +4480,7 @@ async function callProvider(pid, seg, { key, model, lang, signal }) {
 				else fd.append("language", lang);
 			}
 			if (pid === "groq") {
-				fd.append("response_format", "json");
+				fd.append("response_format", "verbose_json");
 				fd.append("temperature", "0");
 			}
 			if (hint) fd.append("prompt", hint);
@@ -4495,7 +4516,7 @@ async function callProvider(pid, seg, { key, model, lang, signal }) {
 	if (!res.ok) throw await httpError(res, P);
 	const j = await res.json().catch(() => null);
 	if (!j) throw userError("bad-response", `${P.name} a renvoyé une réponse illisible.`, "Réessaie dans un instant.");
-	if (P.kind === "openai") return dropHintEcho(String(j.text || ""), hint);
+	if (P.kind === "openai") return dropHintEcho(Array.isArray(j.segments) ? texteDesSegments(j.segments) : String(j.text || ""), hint);
 	const parts = j.candidates?.[0]?.content?.parts || [];
 	if (!parts.length && j.promptFeedback?.blockReason) throw userError("blocked", "Gemini a refusé cet audio.", "Essaie un autre service.");
 	return parts.map((p) => p.text || "").join("");
@@ -4585,7 +4606,7 @@ var AudioEngine = {
 		clearTimeout(this.restT);
 		this.restT = setTimeout(() => {
 			if (!Rec.active && !Monitor.on && this.ctx && this.ctx.state === "running") this.ctx.suspend().catch(() => {});
-		}, 2500);
+		}, 3e5);
 	}
 };
 var Meter = class {
@@ -4761,8 +4782,36 @@ var Rec = {
 	realm: null,
 	voiced: 0,
 	lastVoice: 0,
+	warm: null,
+	micOpen: "",
+	noPark: false,
+	park(stream, realm, micId) {
+		const sec = Number(Settings.d.micWarm) || 0;
+		const fermer = this.noPark;
+		this.noPark = false;
+		if (fermer || !sec || !stream.getAudioTracks().some((t) => t.readyState === "live")) {
+			stream.getTracks().forEach((t) => t.stop());
+			return;
+		}
+		this.dropWarm();
+		this.warm = {
+			stream,
+			realm,
+			micId,
+			t: setTimeout(() => this.dropWarm(), sec * 1e3)
+		};
+	},
+	dropWarm() {
+		const w = this.warm;
+		this.warm = null;
+		if (w) {
+			clearTimeout(w.t);
+			w.stream.getTracks().forEach((t) => t.stop());
+		}
+	},
 	async open() {
 		const id = Settings.d.micId;
+		this.micOpen = id;
 		const base = {
 			echoCancellation: true,
 			noiseSuppression: true,
@@ -4771,6 +4820,13 @@ var Rec = {
 		};
 		const W = activeWin(), md = W.navigator.mediaDevices;
 		this.realm = W;
+		const w = this.warm;
+		if (w && w.realm === W && w.micId === id && Number(Settings.d.micWarm) && w.stream.getAudioTracks().every((t) => t.readyState === "live")) {
+			clearTimeout(w.t);
+			this.warm = null;
+			return w.stream;
+		}
+		this.dropWarm();
 		try {
 			return await md.getUserMedia({ audio: id && id !== "default" ? {
 				...base,
@@ -4793,7 +4849,7 @@ var Rec = {
 		const ctxP = AudioEngine.getCtx();
 		this.stream = await this.open();
 		const track = this.stream.getAudioTracks()[0];
-		track.addEventListener("ended", () => this.onEnded?.());
+		track.onended = () => this.onEnded?.();
 		if (!useFree) {
 			this.mime = pickMime();
 			this.chunks = [];
@@ -4888,7 +4944,7 @@ var Rec = {
 			this.node?.disconnect();
 		} catch (e) {}
 		this.meter?.disconnect();
-		this.stream?.getTracks().forEach((t) => t.stop());
+		if (this.stream) this.park(this.stream, this.realm, this.micOpen);
 		this.stream = null;
 		this.meter = null;
 		this.node = null;
@@ -5797,6 +5853,7 @@ var App = {
 		if (!sec || now() - Rec.lastVoice < sec * 1e3) return;
 		clearInterval(this.silenceT);
 		const delai = sec >= 60 ? `${sec / 60} min` : `${sec} s`;
+		Rec.noPark = true;
 		if (Rec.voiced >= 8) {
 			this.stop();
 			return;
@@ -6063,7 +6120,7 @@ var App = {
 		}
 	},
 	async finish(item, rawText, tStop) {
-		let text = cleanTranscript(rawText);
+		let text = cleanTranscript(rawText, Settings.d.lang);
 		text = fixWords(text);
 		const ready = wholeSnippet(text);
 		if (ready) text = ready;
@@ -7349,6 +7406,7 @@ function bind() {
 		const b = e.target.closest("button");
 		if (!b) return;
 		Settings.set(grp.dataset.setting, b.dataset.value);
+		if (grp.dataset.setting === "micWarm" && !Number(b.dataset.value)) Rec.dropWarm();
 		if (grp.dataset.setting === "islandPos") Island.setPos(b.dataset.value);
 		if (grp.dataset.setting === "islandPos" || grp.dataset.setting === "islandStyle") App.preview();
 		UI.renderSettings();
@@ -7535,6 +7593,7 @@ function wireDesktop() {
 	Desktop.on("history", () => loadHistory({ quiet: true }));
 	Desktop.on("settings", () => {
 		Settings.load();
+		if (!Number(Settings.d.micWarm) || Rec.warm && Rec.warm.micId !== Settings.d.micId) Rec.dropWarm();
 		Island.setPos(Settings.d.islandPos);
 		if (IS_BUBBLE && Island.state !== "hidden") Desktop.bubble(Settings.d.islandPos || "center");
 		UI.renderShortcut();
@@ -9041,6 +9100,16 @@ body.dictee-miroir :is(#mic, #mic-cap, #dock) { visibility: hidden; }
                   <button type="button" data-value="30">30 s</button>
                   <button type="button" data-value="60">1 min</button>
                   <button type="button" data-value="0">Jamais</button>
+                </div>
+              </div>
+            </div>
+            <div class="srow srow-stack">
+              <div class="srow-t"><span class="flabel" id="micwarm-label">Micro prêt</span><p class="help">Après une dictée, le micro reste ouvert un moment : la suivante démarre sur-le-champ. Rien n’est enregistré entre deux dictées ; Windows montre simplement que le micro est ouvert.</p></div>
+              <div class="srow-c">
+                <div class="seg" role="group" aria-labelledby="micwarm-label" data-setting="micWarm">
+                  <button type="button" data-value="0">Non</button>
+                  <button type="button" data-value="120">2 min</button>
+                  <button type="button" data-value="600">10 min</button>
                 </div>
               </div>
             </div>
