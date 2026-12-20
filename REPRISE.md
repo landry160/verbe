@@ -1,6 +1,12 @@
 # Reprise : Verbe
 
-## Où on en est (19 déc. 2026, branche `dev`)
+## Où on en est (20 déc. 2026, branche `dev`)
+**v0.9.2 publiée le 20 déc.** (bouclier vert, CI verte, installateur sur GitHub) : « Mes signalements » dans le menu « ? ».
+La fonction `tickets` du portail et `public.tickets_etat` étaient déjà en ligne (vérifié octet par octet le 20 déc.).
+Faux positif accepté au bouclier (6 mois) : « injection SQL » dans `annonces.ts` = le texte anglais « Update at… ».
+Piège : le numéro de version est aussi écrit dans `src/app/11-evenements.js` (`const VERSION`), à monter avec package.json.
+
+Avant (19 déc.) :
 Lot « démarrage instantané + fin du charabia » fait, pas encore publié (version toujours 0.8.0).
 - **Charabia** : Groq répond en `verbose_json` ; `texteDesSegments` jette les morceaux inventés
   (sans voix et peu sûrs, ou en boucle) ; `cleanTranscript(t, lang)` retire les écritures étrangères
@@ -29,9 +35,7 @@ ou de prendre le casque, au plus une fois par semaine (bulle : une ligne ; fenê
 
 ## Ensuite (proposé, pas commencé)
 0. ~~« Mes signalements »~~ FAIT le 19 déc. dans le skill `nouveautes` (atelier 1.17.0, branche
-   `nouveautes/mes-signalements`) et recopié dans toutes les apps (ici : commit sur `dev`). Reste : le « go base »
-   pour `20261219_tickets_etat.sql` du portail, puis le « go serveur » pour la fonction `tickets` (branche
-   `mes-signalements` du portail) ; avant, la liste montre les tickets et leurs derniers états connus.
+   `nouveautes/mes-signalements`) et recopié dans toutes les apps (ici : commit sur `dev`). Base et fonction `tickets` en ligne, v0.9.2 publiée le 20 déc.
 1. Fin de dictée plus rapide : envoyer le son par morceaux pendant qu'on parle.
 2. Maintenir la touche pour parler, relâcher pour arrêter.
 3. Écran Dicter : la barre de voix chevauche le bas du gros micro, à séparer.
