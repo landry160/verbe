@@ -2,6 +2,18 @@
   "app": "verbe",
   "versions": [
     {
+      "version": "0.9.2",
+      "date": "2026-12-20",
+      "resume": "Retrouve les problèmes que tu as signalés, et où ils en sont",
+      "pages": [],
+      "aussi": [
+        {
+          "genre": "nouveau",
+          "texte": "Dans le menu « ? », Mes signalements montre ce que tu as envoyé, où ça en est (reçu, en cours, réglé) et la réponse."
+        }
+      ]
+    },
+    {
       "version": "0.9.1",
       "date": "2026-12-19",
       "resume": "Plus de souffle dans le casque Bluetooth, et un conseil quand ton micro t’entend mal",

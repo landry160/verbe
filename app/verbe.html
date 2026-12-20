@@ -2,7 +2,7 @@
 <html lang="fr-CA">
 <head>
 <meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-djOLJ6/mpGX6l+/+1JFocjmpjabOY/R6iI8aqE6qHMo='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self' file:; script-src 'self' file: blob: 'sha256-RDxdxs9bOhIvkAzDZOtwBQB3EXwRmSja7k94ybsN4vE=' 'sha256-wHy8nVeh6weuHOB4JZbGY2A6XiAPTMBE3YheR95TToA='; style-src 'self' file: 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' file: data: https://fonts.gstatic.com; img-src 'self' file: data: blob:; media-src 'self' file: data: blob:; connect-src 'self' file: data: blob: https://api.groq.com https://api.openai.com https://api.mistral.ai https://generativelanguage.googleapis.com https://mprlnedrtwhiikedyzjm.supabase.co; worker-src 'self' file: blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
     <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#FAF7F3">
@@ -686,6 +686,186 @@ function ajouterALaFile(file, corps, maintenant = Date.now()) {
 	});
 	return propre.slice(-5);
 }
+var REPONSE_MAX = 2e3;
+var NUMERO = /^[A-Z]{2,4}-\d+$/;
+var ETATS = [
+	"recu",
+	"en_cours",
+	"regle",
+	"pas_retenu",
+	"doublon",
+	"ferme"
+];
+var TYPES = [
+	"probleme",
+	"idee",
+	"question"
+];
+var VERSION$1 = /^\d+\.\d+\.\d+$/;
+/** Le jour, à l'heure de l'appareil (« 2026-12-19 ») : un envoi à 20 h à Montréal n'est pas daté du lendemain. */
+function jourLocal(ms) {
+	const d = new Date(ms);
+	return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+/** Le début du message, sur une ligne : de quoi le reconnaître, pas plus. */
+function extrait(message, max = 90) {
+	const t = String(message ?? "").replace(/\s+/g, " ").trim();
+	return t.length <= max ? t : `${t.slice(0, max - 1).trimEnd()}…`;
+}
+/** Les tickets gardés, nettoyés : un format ancien ({ numero, date }) reste lisible, le reste est jeté. */
+function lireMesTickets(brut) {
+	if (!Array.isArray(brut)) return [];
+	const sortie = [];
+	for (const x of brut) {
+		if (!x || typeof x !== "object") continue;
+		const t = x;
+		if (typeof t.numero !== "string" || !NUMERO.test(t.numero) || sortie.some((y) => y.numero === t.numero)) continue;
+		const propre = {
+			numero: t.numero,
+			date: typeof t.date === "string" ? t.date.slice(0, 10) : ""
+		};
+		if (typeof t.cle === "string" && t.cle.length <= 80) propre.cle = t.cle;
+		if (TYPES.includes(t.type)) propre.type = t.type;
+		if (ETATS.includes(t.etat)) propre.etat = t.etat;
+		if (typeof t.version === "string" && VERSION$1.test(t.version)) propre.version = t.version;
+		if (typeof t.doublon === "string" && NUMERO.test(t.doublon)) propre.doublon = t.doublon;
+		if (t.change === true) propre.change = true;
+		sortie.push(propre);
+	}
+	return sortie.slice(-50);
+}
+/** Les textes gardés (par numéro), nettoyés. */
+function lireTextes(brut) {
+	const sortie = {};
+	if (!brut || typeof brut !== "object" || Array.isArray(brut)) return sortie;
+	for (const [numero, v] of Object.entries(brut).slice(-50)) {
+		if (!NUMERO.test(numero) || !v || typeof v !== "object") continue;
+		const x = v;
+		const t = {};
+		if (typeof x.extrait === "string" && x.extrait.trim()) t.extrait = extrait(x.extrait);
+		if (typeof x.reponse === "string" && x.reponse.trim()) t.reponse = x.reponse.trim().slice(0, REPONSE_MAX);
+		if (t.extrait || t.reponse) sortie[numero] = t;
+	}
+	return sortie;
+}
+/** Ajoute le ticket qui vient d'être reçu (une seule fois par numéro), avec sa clé : c'est elle qui ouvre son état. */
+function noterTicket$1(liste, numero, corps, maintenant = Date.now()) {
+	const propre = lireMesTickets(liste);
+	if (!NUMERO.test(numero) || propre.some((x) => x.numero === numero)) return propre;
+	const t = {
+		numero,
+		date: jourLocal(maintenant),
+		etat: "recu"
+	};
+	if (corps) {
+		t.cle = corps.cle;
+		t.type = corps.type;
+	}
+	propre.push(t);
+	return propre.slice(-50);
+}
+/** Garde le début du message d'un ticket, à part (effacé avec la session). */
+function noterTexte(textes, numero, message) {
+	const propre = lireTextes(textes);
+	if (NUMERO.test(numero) && message.trim()) propre[numero] = {
+		...propre[numero],
+		extrait: extrait(message)
+	};
+	return lireTextes(propre);
+}
+/** Ce que l'on demande au serveur : le numéro et la clé de chaque ticket qui en a une. Jamais un texte. */
+function demandeEtats(app, liste) {
+	const etat = lireMesTickets(liste).filter((t) => t.cle).map((t) => ({
+		numero: t.numero,
+		cle: t.cle
+	}));
+	return etat.length ? {
+		app,
+		etat
+	} : null;
+}
+/**
+* Applique la réponse du serveur ({ tickets: [{ numero, statut, version?, doublon?, reponse? }] }) aux tickets DEMANDÉS
+* (`demandes`) : chacun prend son état ; un ticket demandé que le serveur ne rend pas n'existe plus chez lui (« ferme »,
+* et ses textes s'effacent). Un ticket noté pendant la demande n'est pas touché. Rend null si la réponse est illisible
+* (on garde les derniers états connus). Un état ou une réponse qui change est marqué « change » jusqu'à l'ouverture.
+*/
+function appliquerEtats(liste, textes, reponse, demandes) {
+	const lignes = reponse?.tickets;
+	if (!Array.isArray(lignes)) return null;
+	const demande = new Set(demandes);
+	const lus = /* @__PURE__ */ new Map();
+	for (const x of lignes) {
+		const r = x ?? {};
+		if (typeof r.numero !== "string" || !demande.has(r.numero) || !ETATS.includes(r.statut) || r.statut === "ferme") continue;
+		lus.set(r.numero, {
+			etat: r.statut,
+			...typeof r.version === "string" && VERSION$1.test(r.version) ? { version: r.version } : {},
+			...typeof r.doublon === "string" && NUMERO.test(r.doublon) ? { doublon: r.doublon } : {},
+			...typeof r.reponse === "string" && r.reponse.trim() ? { reponse: r.reponse.trim().slice(0, REPONSE_MAX) } : {}
+		});
+	}
+	const sortieTextes = lireTextes(textes);
+	return {
+		tickets: lireMesTickets(liste).map((t) => {
+			if (!t.cle || !demande.has(t.numero)) return t;
+			const lu = lus.get(t.numero) ?? { etat: "ferme" };
+			const suivant = {
+				...t,
+				etat: lu.etat
+			};
+			delete suivant.version;
+			delete suivant.doublon;
+			if (lu.version) suivant.version = lu.version;
+			if (lu.doublon) suivant.doublon = lu.doublon;
+			const avantReponse = sortieTextes[t.numero]?.reponse;
+			if ((t.etat ?? "recu") !== lu.etat || lu.etat === "regle" && t.version !== lu.version || !!lu.reponse && lu.reponse !== avantReponse) suivant.change = true;
+			if (lu.etat === "ferme") delete sortieTextes[t.numero];
+			else {
+				const tx = { ...sortieTextes[t.numero] };
+				if (lu.reponse) tx.reponse = lu.reponse;
+				else delete tx.reponse;
+				if (tx.extrait || tx.reponse) sortieTextes[t.numero] = tx;
+				else delete sortieTextes[t.numero];
+			}
+			return suivant;
+		}),
+		textes: sortieTextes
+	};
+}
+/** Les lignes de la liste, de la plus récente à la plus ancienne : d'abord ce qui attend le réseau, puis les tickets. */
+function lignesSignalements(liste, textes, file, versionApp, maintenant = Date.now()) {
+	const tx = lireTextes(textes);
+	const attente = purgerFile(file, maintenant).reverse().map((e) => ({
+		numero: null,
+		date: jourLocal(Date.parse(e.depuis)),
+		type: TYPES.includes(e.corps.type) ? e.corps.type : null,
+		extrait: extrait(e.corps.message),
+		etat: "attente"
+	}));
+	const tickets = lireMesTickets(liste).reverse().map((t) => {
+		const x = tx[t.numero];
+		return {
+			numero: t.numero,
+			date: t.date,
+			type: t.type ?? null,
+			extrait: x?.extrait ?? "",
+			etat: t.etat ?? (t.cle ? "recu" : "envoye"),
+			...t.version ? {
+				version: t.version,
+				dansTaVersion: comparerVersions(t.version, versionApp) <= 0
+			} : {},
+			...t.doublon ? { doublon: t.doublon } : {},
+			...x?.reponse ? { reponse: x.reponse } : {},
+			...t.change ? { change: true } : {}
+		};
+	});
+	return [...attente, ...tickets];
+}
+/** Combien de tickets ont changé d'état depuis la dernière ouverture de la liste (la pastille du menu). */
+function etatsChanges(liste) {
+	return lireMesTickets(liste).filter((t) => t.change).length;
+}
 // src/lib/nouveautes/stockage.ts
 function zoneSure() {
 	try {
@@ -754,7 +934,7 @@ function masquer(texte, max = 300) {
 		const blanc = Math.max(t.lastIndexOf(" "), t.lastIndexOf("\n"), t.lastIndexOf("	"));
 		t = blanc > 0 ? `${t.slice(0, blanc)} […]` : "[coupé]";
 	}
-	return t.replace(/[^\s"'<>]+/g, sansParametres).replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[jeton]").replace(/\bBearer\s+[\w.~+/-]+=*/gi, "Bearer [jeton]").replace(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/gi, "[courriel]").replace(/\b[A-Za-z0-9_-]{32,}\b/g, "[jeton]").replace(/(?<!\d)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g, "[téléphone]").replace(/\s+/g, " ").trim().slice(0, max);
+	return t.replace(/[^\s"'<>]+/g, sansParametres).replace(/\beyJ[\w-]+\.[\w-]+\.[\w-]*/g, "[jeton]").replace(/\bBearer\s+[\w.~+/-]+=*/gi, "Bearer [jeton]").replace(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/gi, "[courriel]").replace(/\b[A-Za-z0-9_-]{32,}\b/g, "[jeton]").replace(/(^|\D)(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}(?!\d)/g, "$1[téléphone]").replace(/\s+/g, " ").trim().slice(0, max);
 }
 var MARQUES = [
 	[/Microsoft Edge/i, "Edge"],
@@ -858,6 +1038,8 @@ var TEXTES = {
 	visiteSous: (titre, duree) => duree ? `${titre}, ${duree}` : titre,
 	signaler: "Signaler un problème",
 	signalerSous: "Un bogue, une idée, une question",
+	mesSignalements: "Mes signalements",
+	mesSignalementsSous: (n, regles, attente) => attente ? `${attente} en attente du réseau` : `${n} ${pluriel(n, "envoyé", "envoyés")}${regles ? `, ${regles} ${pluriel(regles, "réglé", "réglés")}` : ""}`,
 	versionPied: (version) => `Version ${version}`,
 	toutesVersions: "Toutes les versions",
 	puceVersion: (version) => `Version ${version}`,
@@ -961,7 +1143,7 @@ var TEXTES = {
 	messageVide: "Écris quelques mots avant d’envoyer.",
 	erreurEnvoi: "L’envoi n’a pas marché. Réessaie dans un instant.",
 	recu: "C’est reçu, merci",
-	recuTexte: "Garde ce numéro. Tu verras ici quand ce sera réglé.",
+	recuTexte: "Tu le retrouves dans l’aide (?), sous « Mes signalements », avec où il en est.",
 	suivi: [
 		"Reçu · à l’instant",
 		"En cours",
@@ -971,7 +1153,35 @@ var TEXTES = {
 	copie: "Copié",
 	retourA: (nom) => `Retour à ${nom}`,
 	enAttente: "Pas de réseau pour l’instant",
-	enAttenteTexte: "Ton message est gardé sur cet appareil, sans la capture. Il partira tout seul au retour du réseau."
+	enAttenteTexte: "Ton message est gardé sur cet appareil, sans la capture. Il partira tout seul au retour du réseau.",
+	mesIntro: "Ce que tu as envoyé depuis cet appareil, et où ça en est.",
+	mesVide: "Rien d’envoyé depuis cet appareil pour l’instant.",
+	etats: {
+		attente: "En attente du réseau",
+		envoye: "Envoyé",
+		recu: "Reçu",
+		en_cours: "En cours",
+		regle: "Réglé",
+		pas_retenu: "Pas retenu",
+		doublon: "Déjà signalé",
+		ferme: "Fermé"
+	},
+	regleDans: (version) => `Réglé dans la ${version}`,
+	regleTaVersion: "C’est dans ta version.",
+	regleBientot: "Arrive avec la prochaine mise à jour.",
+	doublonDe: (numero) => `Suivi sous ${numero}`,
+	attenteDetail: "Il partira tout seul au retour du réseau.",
+	changeEtiquette: "Nouveau",
+	reponse: "Réponse",
+	sansTexte: "Message envoyé",
+	mesMaj: "Mise à jour…",
+	mesAJour: "À jour.",
+	mesHorsLigne: "Pas de réseau : voici les derniers états connus.",
+	mesServeur: "Le suivi ne répond pas pour l’instant : voici les derniers états connus.",
+	mesNote: "Cette liste reste sur cet appareil.",
+	mesEffacer: "Effacer cette liste de l’appareil",
+	mesEffacerSur: "Oui, effacer la liste",
+	mesEfface: "Liste effacée de cet appareil. Tes tickets, eux, suivent leur cours."
 };
 /** Les mots de l'app : TEXTES, avec ses remplacements (les groupes comme `genres` se fusionnent clé par clé). */
 function fusionnerTextes(remplacements = {}) {
@@ -1118,6 +1328,7 @@ var FORMES = {
 		"M8.53 16.11a6 6 0 0 1 6.95 0",
 		"M12 20h.01"
 	],
+	boite: ["M22 12h-6l-2 3h-4l-2-3H2", "M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"],
 	alerte: [
 		"m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
 		"M12 9v4",
@@ -1159,6 +1370,15 @@ function estSaisie(n) {
 }
 var mouvementReduit = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 var telephone = () => innerWidth < 640;
+/**
+* L'agrandissement CSS (`zoom`) que la page applique à cet élément : 1 d'ordinaire. Une app peut agrandir tout `html` sur
+* un grand écran (Cap : jusqu'à 1,4) ; les mesures (getBoundingClientRect, innerWidth) sont alors en pixels de l'écran,
+* mais un `left` écrit est agrandi à son tour : diviser par ce nombre avant de l'écrire.
+*/
+function agrandissement(e) {
+	const k = e.offsetWidth > 0 ? e.getBoundingClientRect().width / e.offsetWidth : 1;
+	return Number.isFinite(k) && k > .2 && k < 5 ? k : 1;
+}
 var attendre = (ms) => new Promise((r) => setTimeout(r, ms));
 /** Une fenêtre modale du module (<dialog>), retirée de la page à sa fermeture. */
 function dialogue(classe, etiquette) {
@@ -1180,7 +1400,7 @@ var ICONE_GENRE = {
 var iconeGenre = (g) => ICONE_GENRE[g] ?? "etincelles";
 /** La ligne d'une carte « En bref » : son résumé, sinon la première phrase de son texte. */
 var ligneCarte = (p) => {
-	const l = (p.resume ?? p.texte.split(/(?<=[.!?])\s/)[0] ?? "").trim();
+	const l = (p.resume ?? p.texte.match(/^[\s\S]*?[.!?](?=\s)/)?.[0] ?? p.texte).trim();
 	return l.length > 96 ? `${l.slice(0, 95).trimEnd()}…` : l;
 };
 function ouvrirFenetre(ctx, o) {
@@ -1757,12 +1977,14 @@ function lancerVisite(ctx, o) {
 			height: r0.height
 		}, MARGE) : null;
 		const tel = telephone();
-		const bw = bulle.offsetWidth;
-		const bh = bulle.offsetHeight;
+		const k = agrandissement(document.body);
+		const bw = bulle.offsetWidth * k;
+		const bh = bulle.offsetHeight * k;
 		const cle = [
 			vw,
 			vh,
 			tel,
+			k,
 			bw,
 			bh,
 			bulle.hidden,
@@ -1776,13 +1998,20 @@ function lancerVisite(ctx, o) {
 		if (cle === derniere) return;
 		derniere = cle;
 		svg.setAttribute("viewBox", `0 0 ${vw} ${vh}`);
+		Object.assign(svg.style, k === 1 ? {
+			width: "",
+			height: ""
+		} : {
+			width: px$1(vw / k),
+			height: px$1(vh / k)
+		});
 		voile.setAttribute("d", cheminVoile(vw, vh, trou, rayon));
 		anneau.hidden = !trou;
 		if (trou) Object.assign(anneau.style, {
-			left: px$1(trou.left),
-			top: px$1(trou.top),
-			width: px$1(trou.width),
-			height: px$1(trou.height)
+			left: px$1(trou.left / k),
+			top: px$1(trou.top / k),
+			width: px$1(trou.width / k),
+			height: px$1(trou.height / k)
 		});
 		if (bulle.hidden) return;
 		bulle.classList.toggle("nv-bulle-tel", tel);
@@ -1800,14 +2029,14 @@ function lancerVisite(ctx, o) {
 			width: vw,
 			height: vh
 		}, etape.cote ?? "auto");
-		bulle.style.left = px$1(p.left);
-		bulle.style.top = px$1(p.top);
+		bulle.style.left = px$1(p.left / k);
+		bulle.style.top = px$1(p.top / k);
 		fleche.hidden = p.fleche === null;
 		fleche.dataset.cote = p.cote;
 		if (p.fleche !== null) {
 			const horizontale = p.cote === "bas" || p.cote === "haut";
-			fleche.style.left = horizontale ? px$1(p.fleche - 7) : "";
-			fleche.style.top = horizontale ? "" : px$1(p.fleche - 7);
+			fleche.style.left = horizontale ? px$1(p.fleche / k - 7) : "";
+			fleche.style.top = horizontale ? "" : px$1(p.fleche / k - 7);
 		}
 	}
 	const boucle = () => {
@@ -1953,15 +2182,16 @@ function ouvrirMenu(bouton, ctx, items, pied, surFermer) {
 	bouton.setAttribute("aria-expanded", "true");
 	if (telephone()) menu.classList.add("nv-menu-tel");
 	else {
+		const k = agrandissement(menu);
 		const r = bouton.getBoundingClientRect();
-		const mw = menu.offsetWidth;
-		const mh = menu.offsetHeight;
-		const vw = document.documentElement.clientWidth || innerWidth;
+		const mw = menu.offsetWidth * k;
+		const mh = menu.offsetHeight * k;
+		const vw = document.documentElement.getBoundingClientRect().width || innerWidth;
 		const left = Math.min(vw - mw - 8, Math.max(8, r.right - mw));
 		let top = r.bottom + 8;
 		if (top + mh > innerHeight - 8) top = Math.max(8, r.top - 8 - mh);
-		menu.style.left = px(left);
-		menu.style.top = px(top);
+		menu.style.left = px(left / k);
+		menu.style.top = px(top / k);
 	}
 	choix[0]?.focus({ preventScroll: true });
 	return fermer;
@@ -2034,14 +2264,14 @@ async function envoyer(url, corps, jeton, arret) {
 		arret?.removeEventListener("abort", relayer);
 	}
 }
-function noterTicket(s, numero) {
-	const liste = s.lire("tickets", []);
-	if (liste.some((x) => x.numero === numero)) return;
-	liste.push({
-		numero,
-		date: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)
-	});
-	s.ecrire("tickets", liste.slice(-50));
+/** Événement de la page quand un ticket est noté : « Mes signalements », ouvert, se redessine. */
+var EVENEMENT_TICKETS = "nv-tickets";
+/** Garde le numéro reçu, avec la clé de l'envoi (elle ouvre son état dans « Mes signalements ») et son type ;
+*  le début du message va à part (« textes », effacé avec la session). */
+function noterTicket(s, numero, corps) {
+	s.ecrire("tickets", noterTicket$1(s.lire("tickets", []), numero, corps));
+	s.ecrire("textes", noterTexte(s.lire("textes", {}), numero, corps.message));
+	window.dispatchEvent(new CustomEvent(EVENEMENT_TICKETS));
 }
 /** Envoie les messages en attente, du plus ancien au plus récent, sans jeton (l'appareil peut avoir changé de main). */
 function viderFile(url, s) {
@@ -2050,7 +2280,7 @@ function viderFile(url, s) {
 		s.ecrire("file", file);
 		while (file[0]) {
 			const r = await envoyer(url, file[0].corps, null);
-			if (r.ok) noterTicket(s, r.numero);
+			if (r.ok) noterTicket(s, r.numero, file[0].corps);
 			else if (r.reseau || r.statut === 429 || r.statut >= 500) break;
 			file = file.slice(1);
 			s.ecrire("file", file);
@@ -2402,7 +2632,7 @@ function ouvrirSignaler(ctx, o) {
 		}
 		if (!d.open) {
 			if (r.ok) {
-				noterTicket(o.stockage, r.numero);
+				if (corps) noterTicket(o.stockage, r.numero, corps);
 				brouillon = null;
 			}
 			return;
@@ -2410,7 +2640,7 @@ function ouvrirSignaler(ctx, o) {
 		occupe(false);
 		if (r.ok) {
 			envoye = true;
-			noterTicket(o.stockage, r.numero);
+			if (corps) noterTicket(o.stockage, r.numero, corps);
 			return vueFinale("recu", r.numero);
 		}
 		if (r.reseau && corps) {
@@ -2477,6 +2707,238 @@ function ouvrirSignaler(ctx, o) {
 	zone.focus();
 	return { fermer: () => d.open && d.close() };
 }
+// src/lib/nouveautes/signalements.ts
+var lireTickets = (s) => lireMesTickets(s.lire("tickets", []));
+var lireTx = (s) => lireTextes(s.lire("textes", {}));
+var enCours = /* @__PURE__ */ new Map();
+var prochaine = /* @__PURE__ */ new Map();
+var APRES_SUCCES = 9e5;
+var APRES_ECHEC = 12e4;
+/**
+* Demande au serveur l'état des tickets gardés (8 s au plus) et le garde sur l'appareil. Deux appels rapprochés
+* partagent la même demande. Après un succès, l'approche du bouton n'en refait pas avant 15 minutes ; après un échec,
+* pas avant 2 minutes (un serveur en panne n'est pas relancé à chaque survol).
+*/
+function rafraichirEtats(url, app, s) {
+	const deja = enCours.get(app);
+	if (deja) return deja;
+	const p = (async () => {
+		const demande = demandeEtats(app, lireTickets(s));
+		if (!demande) return "rien";
+		let r;
+		try {
+			r = await fetch(url, {
+				method: "POST",
+				headers: { "Content-Type": "application/json" },
+				body: JSON.stringify(demande),
+				credentials: "omit",
+				signal: AbortSignal.timeout(8e3)
+			});
+		} catch {
+			return "reseau";
+		}
+		try {
+			if (!r.ok) return "serveur";
+			const suite = appliquerEtats(lireTickets(s), lireTx(s), await r.json(), demande.etat.map((x) => x.numero));
+			if (!suite) return "serveur";
+			s.ecrire("tickets", suite.tickets);
+			s.ecrire("textes", suite.textes);
+			return "ok";
+		} catch {
+			return "serveur";
+		}
+	})().then((resultat) => {
+		prochaine.set(app, Date.now() + (resultat === "ok" || resultat === "rien" ? APRES_SUCCES : APRES_ECHEC));
+		return resultat;
+	}).finally(() => {
+		enCours.delete(app);
+	});
+	enCours.set(app, p);
+	return p;
+}
+/** À l'approche du bouton d'aide : seulement si le délai est passé. */
+function rafraichirSiVieux(url, app, s) {
+	if (Date.now() < (prochaine.get(app) ?? 0)) return null;
+	return rafraichirEtats(url, app, s);
+}
+var ICONES = {
+	probleme: "bogue",
+	idee: "idee",
+	question: "question"
+};
+function ouvrirMesSignalements(ctx, o) {
+	const t = ctx.t;
+	const d = dialogue("nv-tiroir nv-mes", "nv-m-titre");
+	const liste = el("ul", {
+		classe: "nv-mes-liste",
+		attrs: { "aria-labelledby": "nv-m-titre" }
+	});
+	const vide = el("p", {
+		classe: "nv-mes-vide",
+		texte: t.mesVide,
+		attrs: { hidden: true }
+	});
+	const etat = el("p", {
+		classe: "nv-mes-etat",
+		attrs: { role: "status" }
+	});
+	let confirmer = false;
+	let efface = false;
+	let minuterie = 0;
+	const effacer = el("button", {
+		classe: "nv-lien",
+		attrs: { type: "button" },
+		texte: t.mesEffacer,
+		on: { click: () => effacerListe() }
+	});
+	const vusChanges = new Set(lireTickets(o.stockage).filter((x) => x.change).map((x) => x.numero));
+	let aSignaler = false;
+	const signaler = el("button", {
+		classe: "nv-btn nv-btn-1",
+		attrs: { type: "button" },
+		on: { click: () => {
+			aSignaler = true;
+			d.close();
+		} }
+	}, icone("bogue"), el("span", { texte: t.signaler }));
+	const croix = el("button", {
+		classe: "nv-icone",
+		attrs: {
+			type: "button",
+			"aria-label": t.fermer
+		},
+		on: { click: () => d.close() }
+	}, icone("x"));
+	d.append(el("div", {
+		classe: "nv-poignee",
+		attrs: { "aria-hidden": "true" }
+	}), el("header", { classe: "nv-tete" }, el("h2", {
+		attrs: { id: "nv-m-titre" },
+		texte: t.mesSignalements
+	}), el("div", { classe: "nv-droite" }, croix)), el("div", { classe: "nv-tiroir-corps" }, el("p", {
+		classe: "nv-mes-intro",
+		texte: t.mesIntro
+	}), liste, vide, etat, effacer), el("footer", { classe: "nv-tiroir-pied" }, el("span", {
+		classe: "nv-note",
+		texte: t.mesNote
+	}), el("button", {
+		classe: "nv-btn nv-btn-2",
+		attrs: { type: "button" },
+		texte: t.fermer,
+		on: { click: () => d.close() }
+	}), signaler));
+	function etiquette(l) {
+		if (l.etat === "regle" && l.version) return t.regleDans(l.version);
+		return t.etats[l.etat];
+	}
+	function detail(l) {
+		if (l.etat === "attente") return t.attenteDetail;
+		if (l.etat === "regle" && l.version) return l.dansTaVersion ? t.regleTaVersion : t.regleBientot;
+		if (l.etat === "doublon" && l.doublon) return t.doublonDe(l.doublon);
+		return "";
+	}
+	function ligne(l) {
+		const sous = detail(l);
+		const neuf = !!l.numero && vusChanges.has(l.numero);
+		return el("li", {
+			classe: `nv-mes-ligne${neuf ? " nv-neuf" : ""}`,
+			attrs: {
+				"data-etat": l.etat,
+				...l.numero ? { "data-numero": l.numero } : {}
+			}
+		}, el("span", { classe: "nv-tuile" }, icone(l.etat === "attente" ? "horsLigne" : l.type ? ICONES[l.type] : "boite")), el("div", { classe: "nv-mes-texte" }, el("div", { classe: "nv-mes-haut" }, neuf ? el("span", {
+			classe: "nv-mes-point",
+			attrs: { title: t.changeEtiquette }
+		}, el("span", {
+			classe: "nv-sr",
+			texte: t.changeEtiquette
+		})) : null, l.numero ? el("b", {
+			classe: "nv-mes-num",
+			texte: l.numero
+		}) : null, l.type ? el("span", {
+			classe: "nv-sr",
+			texte: t.types[l.type]
+		}) : null, el("span", {
+			classe: "nv-mes-date",
+			texte: l.date ? dateLisible(l.date, true) : ""
+		}), el("span", {
+			classe: `nv-etat nv-etat-${l.etat}`,
+			texte: etiquette(l)
+		})), el("p", {
+			classe: "nv-mes-extrait",
+			texte: l.extrait || t.sansTexte
+		}), l.reponse ? el("p", { classe: "nv-mes-reponse" }, el("b", { texte: t.reponse }), el("span", { texte: l.reponse })) : null, sous ? el("small", { texte: sous }) : null));
+	}
+	function dessiner() {
+		const lignes = lignesSignalements(lireTickets(o.stockage), lireTx(o.stockage), o.stockage.lire("file", []), o.version);
+		liste.replaceChildren(...lignes.map(ligne));
+		liste.hidden = !lignes.length;
+		vide.hidden = !!lignes.length;
+		effacer.hidden = !lireTickets(o.stockage).length;
+	}
+	/** Deux temps : le premier clic demande « Oui, effacer », qui revient tout seul après 5 s. La file d'attente n'est pas touchée. */
+	function effacerListe() {
+		window.clearTimeout(minuterie);
+		if (!confirmer) {
+			confirmer = true;
+			effacer.textContent = t.mesEffacerSur;
+			effacer.classList.add("nv-lien-alerte");
+			minuterie = window.setTimeout(() => {
+				confirmer = false;
+				effacer.textContent = t.mesEffacer;
+				effacer.classList.remove("nv-lien-alerte");
+			}, 5e3);
+			return;
+		}
+		efface = true;
+		o.stockage.ecrire("tickets", []);
+		o.stockage.retirer("textes");
+		dessiner();
+		etat.textContent = t.mesEfface;
+		signaler.focus({ preventScroll: true });
+	}
+	/** La pastille du menu s'éteint : la personne a vu ce qui a changé. */
+	function marquerVus() {
+		const tickets = lireTickets(o.stockage);
+		if (tickets.some((x) => x.change)) o.stockage.ecrire("tickets", tickets.map((x) => {
+			const y = { ...x };
+			delete y.change;
+			return y;
+		}));
+	}
+	function rafraichirVue() {
+		for (const x of lireTickets(o.stockage)) if (x.change) vusChanges.add(x.numero);
+		marquerVus();
+		dessiner();
+	}
+	const surChangement = (e) => {
+		if (e instanceof StorageEvent && e.key !== null && !e.key.startsWith(`${o.app}.nv.`)) return;
+		rafraichirVue();
+	};
+	window.addEventListener(EVENEMENT_TICKETS, surChangement);
+	window.addEventListener("storage", surChangement);
+	dessiner();
+	marquerVus();
+	if (lireTickets(o.stockage).some((x) => x.cle)) {
+		etat.textContent = t.mesMaj;
+		rafraichirEtats(o.signaler.url, o.app, o.stockage).then((r) => {
+			if (!d.open) return;
+			rafraichirVue();
+			if (efface) return;
+			etat.textContent = r === "ok" ? t.mesAJour : r === "reseau" ? t.mesHorsLigne : r === "serveur" ? t.mesServeur : "";
+		});
+	}
+	d.addEventListener("close", () => {
+		window.clearTimeout(minuterie);
+		window.removeEventListener(EVENEMENT_TICKETS, surChangement);
+		window.removeEventListener("storage", surChangement);
+		o.surFermer?.();
+		if (aSignaler) o.surSignaler();
+	});
+	d.showModal();
+	(liste.hidden ? signaler : croix).focus({ preventScroll: true });
+	return { fermer: () => d.open && d.close() };
+}
 // src/lib/nouveautes/index.ts
 /** Le thème de la page : color-scheme de <html>, puis son data-theme ou sa classe, puis le système. */
 function themeDeLaPage() {
@@ -2515,7 +2977,7 @@ function demarrerNouveautes(o) {
 	let fermeMenu = -Infinity;
 	const boutons = /* @__PURE__ */ new Set();
 	const nettoyages = [];
-	const mesTickets = () => stockage.lire("tickets", []).map((x) => x.numero);
+	const mesTickets = () => lireMesTickets(stockage.lire("tickets", [])).map((x) => x.numero);
 	const lireVu = () => stockage.lire("vu", null);
 	function charger() {
 		if (fichier) return Promise.resolve(fichier);
@@ -2672,6 +3134,22 @@ function demarrerNouveautes(o) {
 			surFermer: liberer
 		}));
 	}
+	function ouvrirMesSignalements$1() {
+		if (arrete || ouvert || !o.signaler) return;
+		ouvrir(ouvrirMesSignalements(ctx, {
+			app: o.app,
+			version: o.version,
+			signaler: o.signaler,
+			stockage,
+			surSignaler: ouvrirSignaler$1,
+			surFermer: liberer
+		}));
+	}
+	/** À l'approche du bouton : le fichier des nouveautés, et l'état de mes tickets (au plus toutes les 15 minutes). */
+	function approcher() {
+		charger();
+		if (o.signaler && !arrete) rafraichirSiVieux(o.signaler.url, o.app, stockage);
+	}
 	async function basculerMenu(b) {
 		if (performance.now() - fermeMenu < 350 || arrete) return;
 		if (ouvert) return;
@@ -2692,12 +3170,28 @@ function demarrerNouveautes(o) {
 			sous: t.visiteSous(visite.titre, visite.duree),
 			action: () => void lancer(visite.id, false)
 		});
-		if (o.signaler) items.push({
-			icone: "bogue",
-			titre: t.signaler,
-			sous: t.signalerSous,
-			action: ouvrirSignaler$1
-		});
+		if (o.signaler) {
+			items.push({
+				icone: "bogue",
+				titre: t.signaler,
+				sous: t.signalerSous,
+				action: ouvrirSignaler$1
+			});
+			const tickets = lireMesTickets(stockage.lire("tickets", []));
+			const attente = purgerFile(stockage.lire("file", [])).length;
+			if (tickets.length || attente) {
+				const regles = tickets.filter((x) => x.etat === "regle").length;
+				const changes = etatsChanges(tickets);
+				items.push({
+					icone: "boite",
+					titre: t.mesSignalements,
+					sous: t.mesSignalementsSous(tickets.length, regles, attente),
+					neuf: changes > 0,
+					...changes ? { compte: changes } : {},
+					action: ouvrirMesSignalements$1
+				});
+			}
+		}
 		const menu = { fermer: () => {} };
 		ouvrir(menu);
 		menu.fermer = ouvrirMenu(b, ctx, items, {
@@ -2709,7 +3203,7 @@ function demarrerNouveautes(o) {
 		});
 	}
 	function attacher(b) {
-		const defaire = preparerBouton(b, ctx, () => void basculerMenu(b), () => void charger());
+		const defaire = preparerBouton(b, ctx, () => void basculerMenu(b), approcher);
 		boutons.add(b);
 		marquerNeuf(neuf, aVoir);
 		const fin = () => {
@@ -2749,7 +3243,12 @@ function demarrerNouveautes(o) {
 		ouvrirHistorique,
 		lancerVisite: (ref) => lancer(ref, false),
 		ouvrirSignaler: ouvrirSignaler$1,
+		ouvrirMesSignalements: ouvrirMesSignalements$1,
 		mesTickets,
+		oublierSession() {
+			ouvert?.fermer();
+			stockage.retirer("textes");
+		},
 		arreter() {
 			arrete = true;
 			window.clearTimeout(premier);
@@ -2764,6 +3263,16 @@ function demarrerNouveautes(o) {
 var nouveautes_default = {
 	app: "verbe",
 	versions: [
+		{
+			"version": "0.9.2",
+			"date": "2026-12-20",
+			"resume": "Retrouve les problèmes que tu as signalés, et où ils en sont",
+			"pages": [],
+			"aussi": [{
+				"genre": "nouveau",
+				"texte": "Dans le menu « ? », Mes signalements montre ce que tu as envoyé, où ça en est (reçu, en cours, réglé) et la réponse."
+			}]
+		},
 		{
 			"version": "0.9.1",
 			"date": "2026-12-19",
@@ -8173,7 +8682,7 @@ main {
 .nv-aide-btn[data-nv-neuf]::after { content: ""; position: absolute; top: 1px; right: 1px; width: 10px; height: 10px; border-radius: 50%; background: var(--nv-accent); box-shadow: 0 0 0 2px var(--nv-surface); }
 
 /* ---------- Menu d'aide (couche du dessus, popover) ---------- */
-.nv-menu { position: fixed; inset: auto; margin: 0; width: 340px; max-width: calc(100vw - 16px); background: var(--nv-surface); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 8px; overflow: visible; }
+.nv-menu { position: fixed; inset: auto; margin: 0; width: 340px; max-width: calc(100vw - 16px); background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 8px; overflow: visible; }
 .nv-menu:popover-open, .nv-menu.nv-sans-couche { animation: nvMonte var(--nv-duree) var(--nv-ease); }
 .nv-menu-item { display: flex; gap: 12px; align-items: center; width: 100%; text-align: left; padding: 10px; border-radius: var(--nv-rayon-moyen); }
 .nv-menu-item:hover, .nv-menu-item:focus-visible { background: var(--nv-surface-2); }
@@ -8187,7 +8696,7 @@ main {
 .nv-menu-pied button { color: var(--nv-accent-texte); font-weight: 600; min-height: 32px; padding: 0 6px; border-radius: 8px; }
 
 /* ---------- Fenêtres modales (<dialog>) ---------- */
-dialog.nv { padding: 0; margin: auto; max-width: none; max-height: none; background: var(--nv-surface); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); overflow: hidden; }
+dialog.nv { padding: 0; margin: auto; max-width: none; max-height: none; background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); color: var(--nv-texte); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); overflow: hidden; }
 dialog.nv::backdrop { background: var(--nv-voile, rgba(28, 18, 12, .42)); animation: nvApparait var(--nv-duree, 200ms); }
 
 /* ---------- Fenêtre des nouveautés ---------- */
@@ -8338,9 +8847,9 @@ dialog.nv-accueil[open] { display: flex; flex-direction: column; align-items: ce
 .nv-masque { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .nv-masque path { fill: var(--nv-voile); pointer-events: auto; }
 .nv-anneau { position: fixed; border-radius: var(--nv-rayon-moyen); box-shadow: 0 0 0 2px var(--nv-accent), 0 0 0 7px color-mix(in srgb, var(--nv-accent) 28%, transparent); pointer-events: none; animation: nvPouls 2.2s var(--nv-ease) infinite; }
-.nv-bulle { position: fixed; left: 0; top: 0; width: 360px; max-width: calc(100vw - 24px); background: var(--nv-surface); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 16px 16px 12px; pointer-events: auto; }
+.nv-bulle { position: fixed; left: 0; top: 0; width: 360px; max-width: calc(100vw - 24px); background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon); box-shadow: var(--nv-ombre); padding: 16px 16px 12px; pointer-events: auto; }
 .nv-bulle.nv-entre { animation: nvMonte var(--nv-duree) var(--nv-ease); }
-.nv-bulle-fleche { position: absolute; width: 14px; height: 14px; background: var(--nv-surface); border-left: 1px solid var(--nv-bord); border-top: 1px solid var(--nv-bord); }
+.nv-bulle-fleche { position: absolute; width: 14px; height: 14px; background: linear-gradient(var(--nv-surface), var(--nv-surface)), var(--nv-fond); border-left: 1px solid var(--nv-bord); border-top: 1px solid var(--nv-bord); }
 .nv-bulle-fleche[data-cote="bas"] { top: -8px; transform: rotate(45deg); }
 .nv-bulle-fleche[data-cote="haut"] { bottom: -8px; transform: rotate(225deg); }
 .nv-bulle-fleche[data-cote="droite"] { left: -8px; transform: rotate(-45deg); }
@@ -8428,6 +8937,32 @@ details[open] > summary .nv-chevron { transform: rotate(90deg); }
 /* Navigateur sans couche du dessus */
 .nv-sans-couche { z-index: 2147483000; }
 
+/* ---------- Mes signalements (même tiroir) ---------- */
+.nv-mes-intro { color: var(--nv-texte-2); }
+.nv-mes-liste { display: grid; gap: 8px; }
+.nv-mes-ligne { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 12px; align-items: start; padding: 12px; border: 1px solid var(--nv-bord); border-radius: var(--nv-rayon-moyen); background: var(--nv-surface); }
+.nv-mes-ligne.nv-neuf { border-color: color-mix(in srgb, var(--nv-accent) 45%, transparent); box-shadow: 0 0 0 3px var(--nv-accent-doux); }
+.nv-mes-ligne .nv-tuile { margin-top: 1px; }
+.nv-mes-ligne[data-etat="attente"] .nv-tuile { background: var(--nv-attention-fond); color: var(--nv-attention); }
+.nv-mes-haut { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-height: 24px; }
+.nv-mes-num { font-family: var(--nv-mono); font-weight: 700; font-size: 13.5px; letter-spacing: .02em; color: var(--nv-texte); }
+.nv-mes-date { font-size: 12.5px; color: var(--nv-doux); }
+.nv-mes-point { width: 8px; height: 8px; border-radius: 50%; background: var(--nv-accent); flex: none; }
+.nv-mes-extrait { margin-top: 3px; color: var(--nv-texte-2); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.nv-mes-reponse { margin-top: 8px; padding: 8px 10px; border-radius: var(--nv-rayon-petit); background: var(--nv-surface-2); color: var(--nv-texte-2); font-size: 13px; white-space: pre-line; overflow-wrap: anywhere; }
+.nv-mes-reponse b { display: block; font-size: 12px; font-weight: 600; color: var(--nv-doux); margin-bottom: 2px; }
+.nv-mes-texte small { display: block; margin-top: 4px; font-size: 12.5px; color: var(--nv-doux); }
+.nv-etat { margin-left: auto; display: inline-flex; align-items: center; height: 24px; padding: 0 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; background: var(--nv-surface-2); color: var(--nv-texte-2); }
+.nv-etat-en_cours { background: var(--nv-accent-doux); color: var(--nv-accent-texte); }
+.nv-etat-regle { background: var(--nv-ok-fond); color: var(--nv-ok); }
+.nv-etat-attente { background: var(--nv-attention-fond); color: var(--nv-attention); }
+.nv-etat-pas_retenu, .nv-etat-ferme, .nv-etat-doublon { color: var(--nv-doux); }
+.nv-mes-vide { padding: 28px 8px; text-align: center; color: var(--nv-doux); }
+.nv-mes-etat { font-size: 12.5px; color: var(--nv-doux); min-height: 1.45em; }
+.nv-lien { align-self: flex-start; min-height: 32px; font-size: 13px; font-weight: 500; color: var(--nv-doux); text-decoration: underline; text-underline-offset: 3px; }
+.nv-lien:hover { color: var(--nv-texte); }
+.nv-lien.nv-lien-alerte { color: var(--nv-attention); font-weight: 600; }
+
 /* ---------- Téléphone : mêmes pièces, pensées pour le pouce ---------- */
 @media (max-width: 639px) {
   .nv-large { display: none !important; }
@@ -8447,7 +8982,11 @@ details[open] > summary .nv-chevron { transform: rotate(90deg); }
   .nv-enbref-titre { font-size: 29px; }
   .nv-cartes { grid-template-columns: 1fr; grid-auto-rows: max-content; }
   .nv-carte { grid-template-rows: 150px auto; }
-  .nv-pied { padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  .nv-pied { gap: 10px; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); }
+  /* 4 pages et plus sur 390 px : les traits se resserrent, le bouton reste entier dans l'écran. */
+  .nv-progres { flex: 1 1 auto; min-width: 0; gap: 4px; }
+  .nv-progres i { flex: 1 1 0; width: auto; min-width: 6px; max-width: 28px; }
+  .nv-pied .nv-droite { flex: none; }
   .nv-pied .nv-btn-1 { min-width: 140px; }
   .nv-aussi, .nv-aussi.nv-aussi-un { grid-template-columns: 1fr; padding: 16px; align-content: start; }
   .nv-histo { padding: 4px 16px 16px; }
